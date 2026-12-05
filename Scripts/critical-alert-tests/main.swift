@@ -29,11 +29,20 @@ final class FakeCenter: UrgentLowNotificationCenter {
     func remove(identifiers: [String]) { removed.append(identifiers) }
 }
 
+final class FakeSound: UrgentLowAlarmSound {
+    var starts = 0
+    var stops = 0
+    var error: String?
+    func start() -> String? { starts += 1; return error }
+    func stop() { stops += 1 }
+}
+
 final class Fixture {
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     let center = FakeCenter()
     let store = MemoryStore()
-    lazy var notifier = UrgentLowGlucoseNotifier(center: center, store: store, now: { self.clock })
+    let sound = FakeSound()
+    lazy var notifier = UrgentLowGlucoseNotifier(center: center, store: store, sound: sound, now: { self.clock })
     func update(_ value: Double, age: TimeInterval = 0, muted: Bool = false) {
         notifier.update(milligramsPerDeciliter: value, date: clock.addingTimeInterval(-age), muted: muted)
     }
@@ -80,7 +89,7 @@ test("duplicate reading while authorization is pending") {
 test("duplicate suppression persists across notifier recreation") {
     let f = Fixture(); f.update(50); drain()
     f.update(50); drain()
-    let restored = UrgentLowGlucoseNotifier(center: f.center, store: f.store, now: { f.clock })
+    let restored = UrgentLowGlucoseNotifier(center: f.center, store: f.store, sound: FakeSound(), now: { f.clock })
     restored.update(milligramsPerDeciliter: 50, date: f.clock); drain()
     check(f.center.requests.count == 1, "duplicate must not repeat after restart")
 }
@@ -95,10 +104,11 @@ test("repeat limit requires new reading and five elapsed minutes") {
     f.notifier.update(milligramsPerDeciliter: 50, date: firstDate); drain()
     check(f.center.requests.count == 2, "timer alone cannot repeat old reading")
 }
-test("recovery clears notification and immediately rearms") {
+test("recovery keeps an active alarm latched") {
     let f = Fixture(); f.update(50); drain()
     f.clock += 1; f.update(60); drain()
-    check(f.center.removed.contains([UrgentLowGlucoseNotifier.notificationIdentifier]), "recovery clears low")
+    check(f.notifier.isAlarmActive, "recovery cannot acknowledge a sounding alarm")
+    check(f.sound.stops == 0, "recovery must not stop audio")
     f.clock += 1; f.update(59); drain()
     check(f.center.requests.count == 2, "new episode does not wait for old cooldown")
 }
@@ -215,6 +225,132 @@ test("test alert reports permission failure") {
 test("build flag controls permission request") {
     check(UrgentLowGlucoseNotifier.authorizationOptions.contains(.criticalAlert)
           == UrgentLowGlucoseNotifier.criticalAlertsBuildEnabled, "critical permission only in approved build")
+}
+
+
+test("sound starts without waiting for notification authorization") {
+    let f = Fixture(); f.center.holdAuthorization = true; f.update(50)
+    check(f.notifier.isAlarmActive && f.sound.starts == 1, "fresh low starts continuous sound")
+    f.clock += 1200
+    check(f.notifier.isAlarmActive && f.sound.stops == 0, "no automatic timeout")
+}
+test("Stop starts a five minute pause and requires a new reading") {
+    let f = Fixture(); f.update(50); drain()
+    f.clock += 240; f.notifier.acknowledge()
+    check(!f.notifier.isAlarmActive && f.sound.stops > 0, "Stop silences playback")
+    f.clock += 299; f.update(49); drain()
+    check(!f.notifier.isAlarmActive, "five minutes measured from Stop, not first alarm")
+    let consumed = f.clock
+    f.clock += 1
+    f.notifier.update(milligramsPerDeciliter: 49, date: consumed); drain()
+    check(!f.notifier.isAlarmActive, "a consumed reading cannot restart after timeout")
+    f.update(48); drain()
+    check(f.notifier.isAlarmActive, "new low at five minutes restarts")
+}
+test("recovery never shortens acknowledgement pause") {
+    let f = Fixture(); f.update(50); drain(); f.notifier.acknowledge()
+    f.clock += 1; f.update(85); drain()
+    f.clock += 1; f.update(49); drain()
+    check(!f.notifier.isAlarmActive, "recovery and another dip still respect Stop")
+    f.clock += 298; f.update(48); drain()
+    check(f.notifier.isAlarmActive, "fresh low can restart after pause")
+}
+test("acknowledgement survives notifier recreation") {
+    let f = Fixture(); f.update(50); drain(); f.notifier.acknowledge()
+    let restored = UrgentLowGlucoseNotifier(center: f.center, store: f.store, sound: FakeSound(), now: { f.clock })
+    f.clock += 60; restored.update(milligramsPerDeciliter: 49, date: f.clock); drain()
+    check(!restored.isAlarmActive, "restart cannot bypass acknowledgement pause")
+}
+test("active episode restores even after a recovery reading") {
+    let f = Fixture(); f.update(50); drain()
+    f.clock += 1; f.update(90); drain()
+    let sound = FakeSound()
+    let restored = UrgentLowGlucoseNotifier(center: f.center, store: f.store, sound: sound, now: { f.clock })
+    restored.restorePlayback(muted: false)
+    check(restored.isAlarmActive && sound.starts == 1, "unacknowledged alarm resumes")
+}
+test("mute pauses active sound and cancel removes resume intent") {
+    let f = Fixture(); f.update(50); drain()
+    f.notifier.setMuted(true)
+    check(f.notifier.isAlarmActive && f.sound.stops > 0, "mute silences without acknowledging")
+    let starts = f.sound.starts
+    f.notifier.setMuted(false)
+    check(f.sound.starts == starts + 1, "unmuting resumes latched alarm")
+    f.notifier.cancel(); f.notifier.restorePlayback(muted: false)
+    check(!f.notifier.isAlarmActive && f.sound.starts == starts + 1, "cancel cannot resume")
+}
+test("notification Stop is scoped to the current episode") {
+    let f = Fixture(); f.update(50); drain()
+    let first = f.center.requests.last!
+    check(first.content.categoryIdentifier == UrgentLowGlucoseNotifier.alarmCategoryIdentifier, "Stop category included")
+    check(f.notifier.handleAction(UrgentLowGlucoseNotifier.stopActionIdentifier, request: first), "action handled")
+    check(!f.notifier.isAlarmActive, "current notification stops alarm")
+    f.clock += 300; f.update(49); drain()
+    _ = f.notifier.handleAction(UrgentLowGlucoseNotifier.stopActionIdentifier, request: first)
+    check(f.notifier.isAlarmActive, "old notification cannot stop new episode")
+    let second = f.center.requests.last!
+    _ = f.notifier.handleAction(UNNotificationDefaultActionIdentifier, request: second)
+    check(f.notifier.isAlarmActive, "opening notification is not acknowledgement")
+}
+test("Stop invalidates pending notification and duplicate reading") {
+    let f = Fixture(); f.center.holdAuthorization = true; f.update(50)
+    f.notifier.acknowledge(); f.center.authorizations[0](.critical); drain()
+    check(f.center.requests.isEmpty && !f.notifier.isAlarmActive, "no late post after Stop")
+    f.clock += 300
+    f.notifier.update(milligramsPerDeciliter: 50, date: f.clock.addingTimeInterval(-300)); drain()
+    check(!f.notifier.isAlarmActive, "original sample cannot restart")
+}
+test("denied notifications do not disable local continuous sound") {
+    let f = Fixture(); f.center.mode = .disabled; f.update(50); drain()
+    check(f.notifier.isAlarmActive && f.sound.starts == 1, "local audio independent of notification permission")
+}
+test("test playback stops separately and never suppresses a real low") {
+    let f = Fixture(); f.notifier.sendTestAlert { _ in }; drain()
+    check(f.notifier.isTestAlarmActive && f.store.savedState == nil, "test loops independently")
+    let request = f.center.requests.last!
+    f.update(50); drain()
+    check(f.notifier.isAlarmActive && !f.notifier.isTestAlarmActive, "real low supersedes test")
+    _ = f.notifier.handleAction(UrgentLowGlucoseNotifier.stopTestActionIdentifier, request: request)
+    check(f.notifier.isAlarmActive, "old test Stop cannot silence real low")
+}
+test("audio failure leaves alarm visible and Critical Alert available") {
+    let f = Fixture(); f.sound.error = "Audio unavailable"; f.update(50); drain()
+    check(f.notifier.isAlarmActive && f.notifier.playbackIssue != nil, "playback failure visible")
+    check(f.center.requests.count == 1, "notification fallback retained")
+}
+
+test("Stop cancels resume intent after audio activation fails") {
+    let f = Fixture(); f.sound.error = "Unavailable"; f.update(50); drain()
+    f.notifier.acknowledge()
+    check(f.sound.stops == 1, "backend is stopped even when start reported failure")
+    f.notifier.restorePlayback(muted: false)
+    check(!f.notifier.isAlarmActive && f.sound.starts == 1, "failed sound cannot restart after Stop")
+}
+test("legacy notification-only state migrates without starting an alarm") {
+    let f = Fixture()
+    var old = UrgentLowGlucosePolicy()
+    old.record(.init(milligramsPerDeciliter: 50, date: f.clock), notifiedAt: f.clock)
+    f.store.savedState = try! JSONEncoder().encode(old)
+    let sound = FakeSound()
+    let restored = UrgentLowGlucoseNotifier(center: f.center, store: f.store, sound: sound, now: { f.clock })
+    restored.restorePlayback(muted: false)
+    check(!restored.isAlarmActive && sound.starts == 0, "old notification is not a latched episode")
+    f.clock += 300
+    restored.update(milligramsPerDeciliter: 49, date: f.clock); drain()
+    check(restored.isAlarmActive, "new low works after migration")
+}
+test("stopping a test never consumes or acknowledges real glucose") {
+    let f = Fixture(); f.notifier.sendTestAlert { _ in }; drain()
+    f.notifier.stopTestAlarm()
+    check(!f.notifier.isTestAlarmActive && f.store.savedState == nil, "test Stop leaves history alone")
+    f.update(50); drain()
+    check(f.notifier.isAlarmActive, "real low still starts immediately")
+}
+test("cancelled test authorization cannot start later") {
+    let f = Fixture(); f.center.holdAuthorization = true
+    f.notifier.sendTestAlert { _ in }
+    f.notifier.stopTestAlarm(); f.center.authorizations[0](.critical); drain()
+    check(!f.notifier.isTestAlarmActive && f.sound.starts == 0, "late test callback discarded")
 }
 
 print("\(count) tests, \(failures) failures; critical build: \(UrgentLowGlucoseNotifier.criticalAlertsBuildEnabled)")

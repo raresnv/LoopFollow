@@ -2,11 +2,13 @@
 // AlarmManager.swift
 
 import Foundation
+import Combine
 import UserNotifications
 
 class AlarmManager {
     static let shared = AlarmManager()
 
+    private var urgentSettingsObserver: AnyCancellable?
     private let evaluators: [AlarmType: AlarmCondition]
     private var lastBGAlarmTime: Date?
     private static let alarmNotificationIdentifier = "loopFollow.activeAlarm"
@@ -42,6 +44,22 @@ class AlarmManager {
         var dict = [AlarmType: AlarmCondition]()
         conditionTypes.forEach { dict[$0.type] = $0.init() }
         evaluators = dict
+        urgentSettingsObserver = Storage.shared.alarmConfiguration.$value
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.synchronizeUrgentLowSettings() }
+    }
+
+    func synchronizeUrgentLowSettings() {
+        let config = Storage.shared.alarmConfiguration.value
+        let now = Date()
+        if Observable.shared.isOnboardingActive.value || !Storage.shared.hasCompletedOnboarding.value ||
+            (config.snoozeUntil.map { $0 > now } ?? false) {
+            UrgentLowGlucoseNotifier.shared.cancel()
+        } else {
+            if UrgentLowGlucoseNotifier.shared.isAlarmActive || UrgentLowGlucoseNotifier.shared.isTestAlarmActive { AlarmSound.stop() }
+            UrgentLowGlucoseNotifier.shared.restorePlayback(muted:
+                (config.muteUntil.map { $0 > now } ?? false) || (!config.audioDuringCalls && isOnPhoneCall()))
+        }
     }
 
     func checkAlarms(data: AlarmData) {
@@ -76,6 +94,11 @@ class AlarmManager {
                 milligramsPerDeciliter: Double(latest.sgv), date: latest.date, muted: muted)
         }
 
+        // The urgent player is independent. Stop ordinary audio while it has
+        // priority, while continuing to evaluate and show the other alarms.
+        if UrgentLowGlucoseNotifier.shared.isAlarmActive || UrgentLowGlucoseNotifier.shared.isTestAlarmActive {
+            AlarmSound.stop()
+        }
         let alarms = Storage.shared.alarms.value
 
         let sorted = alarms.sorted(by: Alarm.byPriorityThenSpec)
@@ -184,6 +207,8 @@ class AlarmManager {
     }
 
     func performSnooze(_ snoozeUnits: Int? = nil) {
+        UrgentLowGlucoseNotifier.shared.acknowledge()
+        UrgentLowGlucoseNotifier.shared.stopTestAlarm()
         guard let alarmID = Observable.shared.currentAlarm.value else { return }
         var alarms = Storage.shared.alarms.value
         if let idx = alarms.firstIndex(where: { $0.id == alarmID }) {
@@ -225,9 +250,7 @@ class AlarmManager {
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
 
         if let actionTitle = actionTitle {
-            let action = UNNotificationAction(identifier: "snooze", title: actionTitle, options: [])
-            let category = UNNotificationCategory(identifier: "category", actions: [action], intentIdentifiers: [], options: [])
-            UNUserNotificationCenter.current().setNotificationCategories([category])
+            AppDelegate.updateNotificationCategories(alarmActionTitle: actionTitle)
         }
     }
 }

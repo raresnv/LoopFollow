@@ -200,7 +200,7 @@ platform :ios do
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
       notify_external_testers: false,
-      changelog: "Adds Apple-approved Critical Alerts for fresh glucose readings below 60 mg/dL. Enable Critical Alerts in Alarms settings and use the isolated test alert. Preserves LoopFollow 8.0.0 and environment-aware APNs credentials.",
+      changelog: "Adds a continuous urgent-low alarm for fresh readings below 60 mg/dL. Stop from Home, alarm settings or the notification; after Stop, a new low can restart it after five minutes. Recovery alone does not stop it. Includes a separate continuous test. Keep media volume audible; system interruptions and app termination can stop audio. Preserves Critical Alerts, APNs and watch support.",
     )
   end
 

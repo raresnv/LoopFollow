@@ -8,6 +8,16 @@ import UserNotifications
 class AppDelegate: UIResponder, UIApplicationDelegate {
     let notificationCenter = UNUserNotificationCenter.current()
 
+    static func updateNotificationCategories(alarmActionTitle: String = "Snooze") {
+        let open = UNNotificationAction(identifier: "OPEN_APP_ACTION", title: "Open App", options: .foreground)
+        let background = UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier,
+            actions: [open], intentIdentifiers: [], options: [])
+        let snooze = UNNotificationAction(identifier: "snooze", title: alarmActionTitle, options: [])
+        let alarm = UNNotificationCategory(identifier: "category", actions: [snooze], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories(
+            UrgentLowGlucoseNotifier.notificationCategories.union([background, alarm]))
+    }
+
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         LogManager.shared.log(category: .general, message: "App started")
         LogManager.shared.cleanupOldLogs()
@@ -50,9 +60,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
 
-        let action = UNNotificationAction(identifier: "OPEN_APP_ACTION", title: "Open App", options: .foreground)
-        let category = UNNotificationCategory(identifier: BackgroundAlertIdentifier.categoryIdentifier, actions: [action], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        Self.updateNotificationCategories()
 
         UNUserNotificationCenter.current().delegate = self
 
@@ -81,6 +89,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         StorageReadiness.whenReady {
             // SHA change fires an immediate ping (the scheduler can't notice an app
             // update); otherwise the 24h scheduler handles cadence. See Telemetry.swift.
+            AlarmManager.shared.synchronizeUrgentLowSettings()
             TelemetryClient.shared.recordColdLaunch()
             Task.detached {
                 if TelemetryClient.shared.buildShaChangedSinceLastSend() {
@@ -188,6 +197,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == UrgentLowGlucoseNotifier.stopActionIdentifier ||
+            response.actionIdentifier == UrgentLowGlucoseNotifier.stopTestActionIdentifier {
+            DispatchQueue.main.async {
+                UrgentLowGlucoseNotifier.shared.handleAction(response.actionIdentifier, request: response.notification.request)
+                completionHandler()
+            }
+            return
+        }
         RemoteCommandTracker.shared.handleNotification(userInfo: response.notification.request.content.userInfo)
 
         if response.actionIdentifier == "OPEN_APP_ACTION" {

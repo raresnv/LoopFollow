@@ -103,6 +103,7 @@ class AlarmSound {
     }
 
     static func playTest() {
+        guard !UrgentLowGlucoseNotifier.shared.isAlarmActive, !UrgentLowGlucoseNotifier.shared.isTestAlarmActive else { return }
         guard !isPlaying else {
             return
         }
@@ -134,6 +135,7 @@ class AlarmSound {
     }
 
     static func play(repeating: Bool, delay: Int = 0) {
+        guard !UrgentLowGlucoseNotifier.shared.isAlarmActive, !UrgentLowGlucoseNotifier.shared.isTestAlarmActive else { return }
         guard !isPlaying else {
             return
         }
@@ -184,6 +186,7 @@ class AlarmSound {
     }
 
     fileprivate static func playNextWithDelay() {
+        guard !UrgentLowGlucoseNotifier.shared.isAlarmActive, !UrgentLowGlucoseNotifier.shared.isTestAlarmActive else { return }
         guard repeatDelay > 0 else {
             return
         }

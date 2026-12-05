@@ -1,5 +1,61 @@
 # Below-60 glucose alerts
 
+## Continuous alarm — 5 December 2026
+
+A fresh reading strictly below 60 mg/dL starts a looping app-owned sound alongside
+its Critical Alert notification. The alarm stays active through recovery until
+explicitly stopped. Use **Stop Alarm (5 min)** on Home, in urgent-low settings, or
+as an expanded notification action. Opening or dismissing a notification does not
+acknowledge the alarm. Old notification actions cannot stop a later episode.
+
+Stop starts a five-minute pause measured from acknowledgement. Only a new, fresh
+low reading after that pause can restart the alarm. Recovery does not shorten the
+pause. Active episodes and acknowledgement pauses persist across launches; an
+unacknowledged alarm resumes after app settings are loaded. Mute silences active
+playback; unmuting can resume it. Disabling the feature cancels playback. The
+separate continuous test has its own Stop action and does not change glucose,
+insulin, alarm history, or the real alarm's acknowledgement pause.
+
+The continuous player uses media volume and the current output route, including
+headphones/Bluetooth. It uses AVAudioPlayer's indefinite loop and the existing
+audio background mode. It attempts to resume after an ended interruption, audio
+route change, media-services reset or foregrounding when still requested. It
+cannot guarantee sound while iOS interrupts/suspends/terminates the app, after
+force-quit, at zero media volume, or without incoming sensor data for a new alarm.
+The separately delivered Critical Alert notification retains its own sound and
+permission requirements. This feature does not use a silent audio keepalive.
+
+Physical-iPhone checks before relying on this build:
+
+1. Raise media volume; select the intended audio output. Start **Play Continuous
+   Test Alarm (Loud)** in urgent-low settings. Confirm it continues through
+   multiple repetitions with the phone locked, Silent Mode and Sleep Focus on.
+2. Expand the notification and press **Stop Test Alarm**; confirm sound stops.
+   Repeat and stop from Home and from settings. Test the desired Bluetooth route.
+3. Test an incoming call and return to the app; check interruption/resumption.
+   Repeat with Mute enabled and with the feature disabled while sounding.
+4. Observe a real low without injecting glucose into the dosing app: recovery
+   should leave the alarm active until Stop. After Stop, confirm no restart before
+   five minutes and restart only on a fresh new low reading after the pause.
+
+Implementation verification before release:
+
+- 39 behavioral tests pass with each of the standard and Critical Alert flags
+  in each app (156 executions total), using fake sound and notification delivery.
+- The actual notifier, policy and AVAudioPlayer implementation typecheck against
+  the iPhoneOS SDK for arm64/iOS 16.2. Project files, Ruby release scripts and
+  whitespace checks pass.
+- Local full app builds are blocked by sandboxed Xcode workspace services
+  (`is not a workspace file`); direct SwiftUI typechecking is blocked by its
+  macro plugin sandbox. Full app compilation and production signing are being
+  verified through the existing GitHub TestFlight workflows.
+- No physical-iPhone audible test has been performed by this implementation.
+
+Current behavior supersedes the notification-only recovery behavior described
+in the original implementation notes below. No dosing or glucose-storage code
+has been changed.
+
+
 The Urgent Low Glucose section in Alarm Settings enables a local alert for a
 fresh sensor reading **strictly below 60 mg/dL** (about 3.3 mmol/L). The default is
 on. The alert does not change glucose data, predictions, safety limits, or dosing.
@@ -10,8 +66,9 @@ nonpositive values do not trigger an alert. Historical/out-of-order readings and
 duplicate timestamps cannot retrigger it. There are no predicted or scheduled
 future glucose alarms in this feature.
 
-A new low can notify at most once every five minutes. A fresh reading at or above
-60 clears the delivered notification and rearms the alarm. Duplicate suppression
+New low notifications retain their five-minute repeat limit. Once continuous
+playback is active, recovery does not clear or stop the alarm; explicit Stop is
+required and starts its own five-minute acknowledgement pause. Duplicate suppression
 and the repeat limit persist across app launches. Scheduling failures and denied
 notification permission remain retryable on another evaluation. A delayed
 authorization callback is discarded if a newer reading has recovered or the

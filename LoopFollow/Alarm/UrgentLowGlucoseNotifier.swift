@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import UserNotifications
 
 enum UrgentLowDeliveryMode { case disabled, standard, critical }
@@ -50,11 +51,44 @@ final class UserDefaultsUrgentLowGlucoseStore: UrgentLowGlucoseStore {
 /// All entry points and state transitions run on the main queue. Authorization
 /// and add callbacks may arrive later; revision checks prevent an obsolete low
 /// from being posted after a recovery, snooze, or disabling the feature.
-final class UrgentLowGlucoseNotifier {
-    static let shared = UrgentLowGlucoseNotifier()
+protocol UrgentLowAlarmSound: AnyObject {
+    /// Idempotent while playing. Returns a user-visible error if playback fails.
+    func start() -> String?
+    func stop()
+}
+
+final class UrgentLowGlucoseNotifier: ObservableObject {
+    #if os(iOS)
+    static let shared = UrgentLowGlucoseNotifier(sound: UrgentLowGlucoseAlarmSound())
+    #endif
     static let enabledKey = "urgentLowGlucoseAlertsEnabled"
     static let notificationIdentifier = "urgentLowGlucose.below60"
     static let testIdentifier = "urgentLowGlucose.test"
+
+    static let alarmCategoryIdentifier = "urgentLowGlucose.alarm"
+    static let testCategoryIdentifier = "urgentLowGlucose.testAlarm"
+    static let stopActionIdentifier = "urgentLowGlucose.stop"
+    static let stopTestActionIdentifier = "urgentLowGlucose.stopTest"
+    private static let tokenKey = "urgentLowAlarmToken"
+
+    static var notificationCategories: Set<UNNotificationCategory> {
+        let stop = UNNotificationAction(identifier: stopActionIdentifier,
+            title: NSLocalizedString("Stop Alarm (5 min)", comment: "Acknowledge urgent low alarm"), options: [])
+        let stopTest = UNNotificationAction(identifier: stopTestActionIdentifier,
+            title: NSLocalizedString("Stop Test Alarm", comment: "Stop looping test alarm"), options: [])
+        return [UNNotificationCategory(identifier: alarmCategoryIdentifier, actions: [stop], intentIdentifiers: [], options: []),
+                UNNotificationCategory(identifier: testCategoryIdentifier, actions: [stopTest], intentIdentifiers: [], options: [])]
+    }
+
+    @Published private(set) var isAlarmActive = false
+    @Published private(set) var isTestAlarmActive = false
+    @Published private(set) var playbackIssue: String?
+    private var testToken: String?
+    private var testRevision = 0
+    private var muted = false
+    private var audioRequested = false
+    private var soundAttempted = false
+    private let sound: UrgentLowAlarmSound
 
     static var criticalAlertsBuildEnabled: Bool {
         #if CRITICAL_ALERTS_ENABLED
@@ -81,7 +115,8 @@ final class UrgentLowGlucoseNotifier {
     private var deferredReading: (reading: UrgentLowGlucosePolicy.Reading, muted: Bool)?
 
     init(center: UrgentLowNotificationCenter = SystemUrgentLowNotificationCenter(),
-         store: UrgentLowGlucoseStore = UserDefaultsUrgentLowGlucoseStore(), now: @escaping () -> Date = Date.init) {
+         store: UrgentLowGlucoseStore = UserDefaultsUrgentLowGlucoseStore(), sound: UrgentLowAlarmSound, now: @escaping () -> Date = Date.init) {
+        self.sound = sound
         self.center = center
         self.store = store
         self.now = now
@@ -89,6 +124,7 @@ final class UrgentLowGlucoseNotifier {
             .flatMap { try? JSONDecoder().decode(UrgentLowGlucosePolicy.self, from: $0) }
             ?? UrgentLowGlucosePolicy()
         latestObservedDate = policy.lastReadingDate
+        isAlarmActive = policy.activeAlarmToken != nil && store.isEnabled
     }
 
     var isEnabled: Bool {
@@ -98,11 +134,16 @@ final class UrgentLowGlucoseNotifier {
     func update(milligramsPerDeciliter: Double, date: Date, muted: Bool = false) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard isEnabled else { cancel(); return }
+        setMuted(muted)
         let reading = UrgentLowGlucosePolicy.Reading(milligramsPerDeciliter: milligramsPerDeciliter, date: date)
         // A backwards wall-clock adjustment must not suppress fresh lows until
         // the previously recorded (now future) timestamp catches up.
         if reading.isFresh(at: now()), let latest = latestObservedDate, latest > now() {
+            let token = policy.activeAlarmToken
+            let hadPause = policy.acknowledgedUntil != nil && policy.acknowledgedUntil! > now()
             policy = UrgentLowGlucosePolicy()
+            policy.activeAlarmToken = token
+            if hadPause { policy.acknowledgedUntil = now().addingTimeInterval(300) }
             latestObservedDate = nil
             revision += 1
             pendingReading = nil
@@ -130,8 +171,9 @@ final class UrgentLowGlucoseNotifier {
         case .recover:
             advanceRevision(to: date)
             record(reading)
-            center.remove(identifiers: [Self.notificationIdentifier])
+            if !isAlarmActive { center.remove(identifiers: [Self.notificationIdentifier]) }
         case .notify:
+            if !muted { beginAlarm() }
             advanceRevision(to: date)
             pendingReading = reading
             let currentRevision = revision
@@ -143,6 +185,8 @@ final class UrgentLowGlucoseNotifier {
                         return
                     }
                     let content = Self.content(for: reading, mode: mode, muted: muted)
+                    content.categoryIdentifier = Self.alarmCategoryIdentifier
+                    if let token = self.policy.activeAlarmToken { content.userInfo[Self.tokenKey] = token }
                     let request = UNNotificationRequest(identifier: Self.notificationIdentifier, content: content, trigger: nil)
                     let submittedAt = self.now()
                     self.isAddingNotification = true
@@ -169,8 +213,84 @@ final class UrgentLowGlucoseNotifier {
         }
     }
 
+    /// Called only after persisted mute/snooze settings have been loaded.
+    func restorePlayback(muted: Bool) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard isEnabled else { cancel(); return }
+        self.muted = muted
+        synchronizePlayback()
+    }
+
+    func setMuted(_ muted: Bool) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        self.muted = muted
+        synchronizePlayback()
+    }
+
+    private func beginAlarm() {
+        guard !isAlarmActive else { synchronizePlayback(); return }
+        stopTestAlarm()
+        policy.activeAlarmToken = UUID().uuidString
+        isAlarmActive = true
+        persist()
+        synchronizePlayback()
+    }
+
+    private func synchronizePlayback() {
+        let shouldPlay = isEnabled && !muted && (isAlarmActive || isTestAlarmActive)
+        if shouldPlay && !audioRequested {
+            soundAttempted = true
+            playbackIssue = sound.start()
+            audioRequested = playbackIssue == nil
+        } else if !shouldPlay && soundAttempted {
+            sound.stop()
+            audioRequested = false
+            soundAttempted = false
+            playbackIssue = nil
+        }
+    }
+
+    func acknowledge() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard isAlarmActive else { return }
+        policy.acknowledge(at: now(), latestReadingDate: latestObservedDate)
+        cancel()
+    }
+
+    @discardableResult
+    func handleAction(_ action: String, request: UNNotificationRequest) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if action == Self.stopActionIdentifier {
+            if request.identifier == Self.notificationIdentifier,
+               let token = request.content.userInfo[Self.tokenKey] as? String,
+               token == policy.activeAlarmToken { acknowledge() }
+            return true
+        }
+        if action == Self.stopTestActionIdentifier {
+            if request.identifier == Self.testIdentifier,
+               let token = request.content.userInfo[Self.tokenKey] as? String,
+               token == testToken { stopTestAlarm() }
+            return true
+        }
+        return false
+    }
+
+    func stopTestAlarm() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        testRevision += 1
+        testToken = nil
+        isTestAlarmActive = false
+        synchronizePlayback()
+        center.remove(identifiers: [Self.testIdentifier])
+    }
+
     func cancel() {
         dispatchPrecondition(condition: .onQueue(.main))
+        policy.activeAlarmToken = nil
+        isAlarmActive = false
+        stopTestAlarm()
+        synchronizePlayback()
+        persist()
         revision += 1
         pendingReading = nil
         isAddingNotification = false
@@ -188,6 +308,10 @@ final class UrgentLowGlucoseNotifier {
 
     private func record(_ reading: UrgentLowGlucosePolicy.Reading, notifiedAt: Date? = nil) {
         policy.record(reading, notifiedAt: notifiedAt)
+        persist()
+    }
+
+    private func persist() {
         if let data = try? JSONEncoder().encode(policy) { store.savedState = data }
     }
 
@@ -212,20 +336,45 @@ final class UrgentLowGlucoseNotifier {
         return content
     }
 
-    /// Tests notification delivery only; does not insert glucose or change dosing.
+    /// Loops a test sound without inserting glucose or changing dosing/history.
     func sendTestAlert(completion: @escaping (String?) -> Void) {
-        center.deliveryMode { mode in
-            guard mode != .disabled else {
-                DispatchQueue.main.async { completion("Allow notifications in iPhone Settings first.") }
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = NSLocalizedString("Test Urgent Low Alert", comment: "Test notification title")
-            content.body = NSLocalizedString("This is a test. No glucose reading or insulin setting has changed.", comment: "Test notification body")
-            content.interruptionLevel = mode == .critical ? .critical : .timeSensitive
-            content.sound = mode == .critical ? .defaultCriticalSound(withAudioVolume: 1) : .default
-            self.center.add(UNNotificationRequest(identifier: Self.testIdentifier, content: content, trigger: nil)) { error in
-                DispatchQueue.main.async { completion(error?.localizedDescription) }
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard isEnabled, !isAlarmActive else {
+            completion("Stop the current glucose alarm before testing.")
+            return
+        }
+        testRevision += 1
+        let currentRevision = testRevision
+        center.deliveryMode { [weak self] mode in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard self.testRevision == currentRevision, self.isEnabled, !self.isAlarmActive else {
+                    completion("Test cancelled.")
+                    return
+                }
+                guard mode != .disabled else {
+                    completion("Allow notifications in iPhone Settings first.")
+                    return
+                }
+                let token = UUID().uuidString
+                self.testToken = token
+                self.isTestAlarmActive = true
+                self.synchronizePlayback()
+                let content = UNMutableNotificationContent()
+                content.title = NSLocalizedString("Test Urgent Low Alert", comment: "Test notification title")
+                content.body = NSLocalizedString("This is a test. Tap Stop Test Alarm to stop the sound. No glucose reading or insulin setting has changed.", comment: "Test notification body")
+                content.categoryIdentifier = Self.testCategoryIdentifier
+                content.userInfo[Self.tokenKey] = token
+                content.interruptionLevel = mode == .critical ? .critical : .timeSensitive
+                content.sound = self.muted
+                    ? (mode == .critical ? .defaultCriticalSound(withAudioVolume: 0) : nil)
+                    : (mode == .critical ? .defaultCriticalSound(withAudioVolume: 1) : .default)
+                self.center.add(UNNotificationRequest(identifier: Self.testIdentifier, content: content, trigger: nil)) { error in
+                    DispatchQueue.main.async {
+                        guard self.testRevision == currentRevision else { completion("Test cancelled."); return }
+                        completion(error?.localizedDescription ?? self.playbackIssue)
+                    }
+                }
             }
         }
     }

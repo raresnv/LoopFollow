@@ -2,19 +2,49 @@ import SwiftUI
 import UserNotifications
 import UIKit
 
+/// Home and settings share the same explicit acknowledgement control.
+struct UrgentLowGlucoseAlarmBanner: View {
+    @ObservedObject private var alarm = UrgentLowGlucoseNotifier.shared
+
+    var body: some View {
+        if alarm.isAlarmActive || alarm.isTestAlarmActive {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(alarm.isAlarmActive ? "Urgent low alarm active" : "Test alarm active")
+                    .font(.headline)
+                Text("The alarm stays active until you stop it. Playback uses your media volume and audio route.")
+                    .font(.footnote)
+                if let issue = alarm.playbackIssue {
+                    Text(issue).font(.footnote)
+                }
+                Button(alarm.isAlarmActive ? "Stop Alarm (5 min)" : "Stop Test Alarm") {
+                    if alarm.isAlarmActive { alarm.acknowledge() } else { alarm.stopTestAlarm() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .accessibilityHint("Stops the current alarm sound")
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.12))
+        }
+    }
+}
+
 struct UrgentLowGlucoseSettingsSection: View {
     let muteExplanation: String
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(UrgentLowGlucoseNotifier.enabledKey) private var enabled = true
+    @ObservedObject private var alarm = UrgentLowGlucoseNotifier.shared
     @State private var permissionStatus = "Checking…"
     @State private var testResult: String?
     @State private var testing = false
 
     var body: some View {
         Section {
+            UrgentLowGlucoseAlarmBanner()
             Toggle("Alert below 60 mg/dL", isOn: $enabled)
                 .onChange(of: enabled) { enabled in
-                    if enabled { requestPermission() } else { UrgentLowGlucoseNotifier.shared.cancel() }
+                    if enabled { requestPermission() } else { alarm.cancel() }
                 }
             HStack {
                 Text("Critical Alerts")
@@ -25,18 +55,18 @@ struct UrgentLowGlucoseSettingsSection: View {
             Button("Open Notification Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
-            Button("Play Test Alert (Loud)") {
+            Button("Play Continuous Test Alarm (Loud)") {
                 testing = true
-                UrgentLowGlucoseNotifier.shared.sendTestAlert { error in
+                alarm.sendTestAlert { error in
                     testing = false
-                    testResult = error ?? "Test notification sent. Check that you heard it with your phone locked, Silent Mode on, and Sleep Focus on."
+                    testResult = error ?? "Test started. Tap Stop Test Alarm to stop it. Check playback with the phone locked, Silent Mode on and Sleep Focus on. Raise media volume if needed."
                 }
-            }.disabled(testing || !enabled)
+            }.disabled(testing || !enabled || alarm.isAlarmActive || alarm.isTestAlarmActive)
             if let testResult = testResult { Text(testResult).font(.footnote).foregroundColor(.secondary) }
         } header: {
             Text("Urgent Low Glucose")
         } footer: {
-            Text("Uses sensor readings no older than five minutes. Alerts again on new low readings at most every five minutes. Critical Alerts sound through Silent Mode and Focus when permitted; otherwise a standard notification is used. " + muteExplanation)
+            Text("A fresh sensor reading below 60 mg/dL starts a continuous alarm. Recovery does not stop it. Stop silences it for five minutes; only a new low reading can restart it. Looping audio uses media volume and the current audio route, and requires the app to keep running. System interruptions can pause it. Critical notifications separately sound through Silent Mode and Focus when permitted; otherwise a standard notification is used. " + muteExplanation)
         }
         .onAppear(perform: refreshStatus)
         .onChange(of: scenePhase) { phase in if phase == .active { refreshStatus() } }

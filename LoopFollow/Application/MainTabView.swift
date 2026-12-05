@@ -28,6 +28,7 @@ struct MainTabView: View {
         // pushed down too — safe-area changes don't propagate into
         // UIViewControllerRepresentable.
         VStack(spacing: 0) {
+            UrgentLowGlucoseAlarmBanner()
             if let message = activeBanner.value {
                 AppBannerView(message: message)
                     .transition(.move(edge: .top).combined(with: .opacity))
