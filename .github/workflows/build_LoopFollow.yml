@@ -263,4 +263,6 @@ jobs:
           name: build-artifacts
           path: |
             artifacts
+            *.ipa
+            *.dSYM.zip
             buildlog

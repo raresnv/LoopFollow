@@ -176,7 +176,7 @@ platform :ios do
       raise
     end
 
-    sh("python3", "Scripts/verify-critical-alerts-ipa.py", "LoopFollow.ipa", APP_IDENTIFIER)
+    sh("python3", "#{GITHUB_WORKSPACE}/Scripts/verify-critical-alerts-ipa.py", "#{GITHUB_WORKSPACE}/LoopFollow.ipa", APP_IDENTIFIER)
 
     copy_artifacts(
       target_path: "artifacts",
