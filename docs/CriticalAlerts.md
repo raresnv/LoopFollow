@@ -40,8 +40,8 @@ Physical-iPhone checks before relying on this build:
 
 Implementation verification before release:
 
-- 39 behavioral tests pass with each of the standard and Critical Alert flags
-  in each app (156 executions total), using fake sound and notification delivery.
+- 41 behavioral tests pass with each of the standard and Critical Alert flags
+  in each app (164 executions total), using fake sound and notification delivery.
 - The actual notifier, policy and AVAudioPlayer implementation typecheck against
   the iPhoneOS SDK for arm64/iOS 16.2. Project files, Ruby release scripts and
   whitespace checks pass.

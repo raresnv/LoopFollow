@@ -112,7 +112,7 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
     private var pendingReading: UrgentLowGlucosePolicy.Reading?
     private var revision = 0
     private var isAddingNotification = false
-    private var deferredReading: (reading: UrgentLowGlucosePolicy.Reading, muted: Bool)?
+    private var deferredReading: UrgentLowGlucosePolicy.Reading?
 
     init(center: UrgentLowNotificationCenter = SystemUrgentLowNotificationCenter(),
          store: UrgentLowGlucoseStore = UserDefaultsUrgentLowGlucoseStore(), sound: UrgentLowAlarmSound, now: @escaping () -> Date = Date.init) {
@@ -158,7 +158,7 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
         // Otherwise a slow completion could bypass the five-minute repeat limit.
         if isAddingNotification, reading.milligramsPerDeciliter < 60 {
             latestObservedDate = date
-            deferredReading = (reading, muted)
+            deferredReading = reading
             return
         }
 
@@ -184,7 +184,7 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
                         self.pendingReading = nil
                         return
                     }
-                    let content = Self.content(for: reading, mode: mode, muted: muted)
+                    let content = Self.content(for: reading, mode: mode, muted: self.muted)
                     content.categoryIdentifier = Self.alarmCategoryIdentifier
                     if let token = self.policy.activeAlarmToken { content.userInfo[Self.tokenKey] = token }
                     let request = UNNotificationRequest(identifier: Self.notificationIdentifier, content: content, trigger: nil)
@@ -203,8 +203,8 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
                                 self.record(reading, notifiedAt: submittedAt)
                             }
                             if let deferred = deferred {
-                                self.update(milligramsPerDeciliter: deferred.reading.milligramsPerDeciliter,
-                                            date: deferred.reading.date, muted: deferred.muted)
+                                self.update(milligramsPerDeciliter: deferred.milligramsPerDeciliter,
+                                            date: deferred.date, muted: self.muted)
                             }
                         }
                     }

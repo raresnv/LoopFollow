@@ -353,5 +353,19 @@ test("cancelled test authorization cannot start later") {
     check(!f.notifier.isTestAlarmActive && f.sound.starts == 0, "late test callback discarded")
 }
 
+test("mute applies while notification authorization is pending") {
+    let f = Fixture(); f.center.holdAuthorization = true; f.update(50)
+    f.notifier.setMuted(true)
+    f.center.authorizations[0](.standard); drain()
+    check(f.center.requests.first?.content.sound == nil, "latest mute controls pending notification")
+}
+test("deferred low cannot undo a later mute") {
+    let f = Fixture(); f.center.holdAdd = true; f.update(50); drain()
+    f.clock += 1; f.update(49)
+    f.notifier.setMuted(true)
+    f.center.addCompletions[0](nil); drain()
+    check(f.sound.starts == 1, "deferred reading cannot resume muted audio")
+}
+
 print("\(count) tests, \(failures) failures; critical build: \(UrgentLowGlucoseNotifier.criticalAlertsBuildEnabled)")
 exit(failures == 0 ? 0 : 1)
