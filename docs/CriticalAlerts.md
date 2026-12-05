@@ -1,5 +1,30 @@
 # Below-60 glucose alerts
 
+## Continuous playback recovery correction — 5 December 2026
+
+A device report on build 9 described the continuous test becoming silent while
+LoopFollow stayed open, with Test alarm active still visible and media volume up.
+Code review identified a concrete unprotected session owner: completion of a
+spoken glucose announcement called `AVAudioSession.setActive(false)` even when an
+urgent alarm needed the session. That stops the player without acknowledging the
+alarm. The old sound implementation also assumed an accepted start request meant
+playback continued and could remain stuck waiting for an interruption-ended event.
+This is a demonstrated code path, not confirmation of the exact device event.
+
+The correction protects the shared session after speech, periodically checks the
+real AVAudioPlayer's isPlaying state, and reactivates/rebuilds stopped playback
+while the alarm is requested. Retry timing is capped, and Stop invalidates every
+queued callback. Mute stops recovery, call audio policy is honored, and audio
+failures/recovery update the on-screen status and exported app logs. There is no
+new silent keepalive and no change to glucose, dosing, thresholds or rearming.
+
+The regression suite now runs the production recovery controller against a fake
+player and deterministic scheduler, including session deactivation with no audio
+notifications, missing interruption-ended events, repeated failures, twenty minutes
+of healthy playback, call policy and a Stop racing an already queued retry. Native
+SDK typechecking also covers the iOS player implementation. These checks do not
+substitute for repeating the continuous test on the affected iPhone.
+
 ## Continuous alarm — 5 December 2026
 
 A fresh reading strictly below 60 mg/dL starts a looping app-owned sound alongside

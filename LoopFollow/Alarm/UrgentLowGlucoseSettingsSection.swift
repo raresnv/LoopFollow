@@ -13,6 +13,10 @@ struct UrgentLowGlucoseAlarmBanner: View {
                     .font(.headline)
                 Text("The alarm stays active until you stop it. Playback uses your media volume and audio route.")
                     .font(.footnote)
+                if !alarm.requiresAudioSession {
+                    Text("Alarm sounds are muted in the app. Unmute in Alarms settings to hear this alarm.")
+                        .font(.footnote)
+                }
                 if let issue = alarm.playbackIssue {
                     Text(issue).font(.footnote)
                 }

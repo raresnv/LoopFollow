@@ -15,9 +15,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
-      - name: Test actual playback recovery controller
-        run: bash Scripts/test-urgent-low-playback.sh
-      - name: Test urgent-low notifications and acknowledgement
+      - name: Test notifications, acknowledgement and actual playback recovery
         run: bash Scripts/test-critical-alerts.sh
       - name: Typecheck iOS playback implementation
         run: |
