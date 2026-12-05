@@ -47,6 +47,7 @@ struct AlarmSettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                UrgentLowGlucoseSettingsSection(muteExplanation: "Snooze All pauses this alarm. Mute All also silences it.")
                 Section(
                     header: Text("Snooze & Mute Options"),
                     footer: Text("""

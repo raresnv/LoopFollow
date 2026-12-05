@@ -98,6 +98,7 @@ jobs:
       - name: Sync upstream changes
         if: | # do not run the upstream sync action on the upstream repository
           steps.workflow-permission.outputs.has_permission == 'true' &&
+          github.event_name == 'schedule' &&
           vars.SCHEDULED_SYNC != 'false' && github.repository_owner != 'loopandlearn'
         id: sync
         uses: aormsby/Fork-Sync-With-Upstream-action@v3.4.2
@@ -226,6 +227,11 @@ jobs:
       # Sync the GitHub runner clock with the Windows time server (workaround as suggested in https://github.com/actions/runner/issues/2996)
       - name: Sync clock
         run: sudo sntp -sS time.windows.com
+
+      - name: Verify and enable approved Critical Alerts
+        run: |
+          bash Scripts/test-critical-alerts.sh
+          python3 Scripts/configure-critical-alerts.py enable
 
       # Build signed IPA file
       - name: Fastlane Build & Archive

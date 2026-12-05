@@ -111,6 +111,7 @@ platform :ios do
 
     match(
       type: "appstore",
+      force: true,
       git_basic_authorization: Base64.strict_encode64("#{GITHUB_REPOSITORY_OWNER}:#{GH_PAT}"),
       app_identifier: [
         APP_IDENTIFIER,
@@ -174,6 +175,8 @@ platform :ios do
       raise
     end
 
+    sh("python3", "Scripts/verify-critical-alerts-ipa.py", "LoopFollow.ipa", APP_IDENTIFIER)
+
     copy_artifacts(
       target_path: "artifacts",
       artifacts: ["*.mobileprovision", "*.ipa", "*.dSYM.zip"]
@@ -195,8 +198,8 @@ platform :ios do
       skip_waiting_for_build_processing: false,
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
-      notify_external_testers: true,
-      changelog: "LoopFollow update with environment-aware APNs credentials for iPhone and Apple Watch.",
+      notify_external_testers: false,
+      changelog: "Adds Apple-approved Critical Alerts for fresh glucose readings below 60 mg/dL. Enable Critical Alerts in Alarms settings and use the isolated test alert. Preserves LoopFollow 8.0.0 and environment-aware APNs credentials.",
     )
   end
 

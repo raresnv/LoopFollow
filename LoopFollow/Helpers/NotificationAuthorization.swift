@@ -19,7 +19,7 @@ enum NotificationAuthorization {
                 DispatchQueue.main.async { completion() }
                 return
             }
-            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            center.requestAuthorization(options: UrgentLowGlucoseNotifier.authorizationOptions) { granted, _ in
                 if !granted {
                     LogManager.shared.log(category: .general, message: "User has declined notifications")
                 }

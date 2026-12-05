@@ -88,3 +88,7 @@ docs/LiveActivityTestPlan.md
 CLAUDE.md
 
 node_modules/
+
+# Locally enabled, Apple-approved Critical Alerts signing
+CriticalAlerts.xcconfig
+CriticalAlerts.entitlements

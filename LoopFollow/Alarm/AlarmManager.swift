@@ -9,6 +9,7 @@ class AlarmManager {
 
     private let evaluators: [AlarmType: AlarmCondition]
     private var lastBGAlarmTime: Date?
+    private static let alarmNotificationIdentifier = "loopFollow.activeAlarm"
 
     private init(
         conditionTypes: [AlarmCondition.Type] = [
@@ -50,6 +51,7 @@ class AlarmManager {
         // No alarm activity while onboarding is on screen — existing or
         // QR-imported alarms shouldn't sound mid-setup.
         if Observable.shared.isOnboardingActive.value {
+            UrgentLowGlucoseNotifier.shared.cancel()
             if Observable.shared.currentAlarm.value != nil {
                 stopAlarm()
             }
@@ -60,10 +62,18 @@ class AlarmManager {
 
         // Honor the "Snooze All" setting. If active, stop any current alarm and exit.
         if let snoozeUntil = config.snoozeUntil, snoozeUntil > now {
+            UrgentLowGlucoseNotifier.shared.cancel()
             if Observable.shared.currentAlarm.value != nil {
                 stopAlarm()
             }
             return
+        }
+
+        if let latest = data.bgReadings.max(by: { $0.date < $1.date }) {
+            let muted = (config.muteUntil.map { $0 > now } ?? false)
+                || (!config.audioDuringCalls && isOnPhoneCall())
+            UrgentLowGlucoseNotifier.shared.update(
+                milligramsPerDeciliter: Double(latest.sgv), date: latest.date, muted: muted)
         }
 
         let alarms = Storage.shared.alarms.value
@@ -193,11 +203,11 @@ class AlarmManager {
         AlarmSound.stop()
         Observable.shared.currentAlarm.value = nil
         Observable.shared.currentAlarmTitleOverride.value = nil
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.alarmNotificationIdentifier])
     }
 
     func sendNotification(title: String, body: String? = nil, actionTitle: String? = nil) {
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.alarmNotificationIdentifier])
 
         let content = UNMutableNotificationContent()
         content.title = title
@@ -211,7 +221,7 @@ class AlarmManager {
         content.sound = .default
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
+        let request = UNNotificationRequest(identifier: Self.alarmNotificationIdentifier, content: content, trigger: trigger)
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
 
         if let actionTitle = actionTitle {
