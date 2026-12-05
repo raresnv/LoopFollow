@@ -55,6 +55,11 @@ protocol UrgentLowAlarmSound: AnyObject {
     /// Idempotent while playing. Returns a user-visible error if playback fails.
     func start() -> String?
     func stop()
+    func setPlaybackIssueHandler(_ handler: @escaping (String?) -> Void)
+}
+
+extension UrgentLowAlarmSound {
+    func setPlaybackIssueHandler(_ handler: @escaping (String?) -> Void) {}
 }
 
 final class UrgentLowGlucoseNotifier: ObservableObject {
@@ -125,10 +130,20 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
             ?? UrgentLowGlucosePolicy()
         latestObservedDate = policy.lastReadingDate
         isAlarmActive = policy.activeAlarmToken != nil && store.isEnabled
+        sound.setPlaybackIssueHandler { [weak self] issue in
+            guard let self, self.requiresAudioSession else { return }
+            self.playbackIssue = issue
+        }
     }
 
     var isEnabled: Bool {
         store.isEnabled
+    }
+
+    /// Other app audio owners must not deactivate the shared session while an
+    /// unmuted alarm needs it, even if its player is temporarily interrupted.
+    var requiresAudioSession: Bool {
+        isEnabled && !muted && (isAlarmActive || isTestAlarmActive)
     }
 
     func update(milligramsPerDeciliter: Double, date: Date, muted: Bool = false) {
@@ -237,7 +252,7 @@ final class UrgentLowGlucoseNotifier: ObservableObject {
     }
 
     private func synchronizePlayback() {
-        let shouldPlay = isEnabled && !muted && (isAlarmActive || isTestAlarmActive)
+        let shouldPlay = requiresAudioSession
         if shouldPlay && !audioRequested {
             soundAttempted = true
             playbackIssue = sound.start()

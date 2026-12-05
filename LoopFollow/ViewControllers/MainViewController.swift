@@ -1268,6 +1268,12 @@ class MainViewController: UIViewController, UNUserNotificationCenterDelegate {
 
 extension MainViewController: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_: AVSpeechSynthesizer, didFinish _: AVSpeechUtterance) {
+        // Speech and alarms share AVAudioSession. Deactivating it here stops
+        // the continuous alarm too, even though its latched UI stays active.
+        if UrgentLowGlucoseNotifier.shared.requiresAudioSession || AlarmSound.isPlaying {
+            LogManager.shared.log(category: .general, message: "[UrgentLowAudio] Keeping audio session active after speech for alarm playback", isDebug: true)
+            return
+        }
         let appState = UIApplication.shared.applicationState
         let isSilentTuneMode = Storage.shared.backgroundRefreshType.value == .silentTune
 

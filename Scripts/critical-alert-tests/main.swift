@@ -367,5 +367,22 @@ test("deferred low cannot undo a later mute") {
     check(f.sound.starts == 1, "deferred reading cannot resume muted audio")
 }
 
+test("speech completion must preserve the audio session for an active alarm") {
+    let f = Fixture(); f.update(50); drain()
+    check(f.notifier.requiresAudioSession, "latched alarm owns the session")
+    f.notifier.setMuted(true)
+    check(!f.notifier.requiresAudioSession, "mute releases the audio requirement")
+    f.notifier.setMuted(false)
+    check(f.notifier.requiresAudioSession, "unmute requests audio again")
+    f.notifier.acknowledge()
+    check(!f.notifier.requiresAudioSession, "Stop releases the audio requirement")
+}
+test("continuous test also protects the shared session until Stop") {
+    let f = Fixture(); f.notifier.sendTestAlert { _ in }; drain()
+    check(f.notifier.requiresAudioSession, "test owns the session")
+    f.notifier.stopTestAlarm()
+    check(!f.notifier.requiresAudioSession, "test Stop releases the session")
+}
+
 print("\(count) tests, \(failures) failures; critical build: \(UrgentLowGlucoseNotifier.criticalAlertsBuildEnabled)")
 exit(failures == 0 ? 0 : 1)
