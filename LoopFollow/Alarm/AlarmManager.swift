@@ -207,8 +207,6 @@ class AlarmManager {
     }
 
     func performSnooze(_ snoozeUnits: Int? = nil) {
-        UrgentLowGlucoseNotifier.shared.acknowledge()
-        UrgentLowGlucoseNotifier.shared.stopTestAlarm()
         guard let alarmID = Observable.shared.currentAlarm.value else { return }
         var alarms = Storage.shared.alarms.value
         if let idx = alarms.firstIndex(where: { $0.id == alarmID }) {
