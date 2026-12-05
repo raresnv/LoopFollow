@@ -51,6 +51,20 @@ Implementation verification before release:
   verified through the existing GitHub TestFlight workflows.
 - No physical-iPhone audible test has been performed by this implementation.
 
+### Continuous-alarm TestFlight release
+
+- LoopFollow **8.0.0 (9)** was built from `9647769` by
+  [GitHub run 47531292133](https://github.com/raresnv/LoopFollow/actions/runs/47531292133).
+  The full Release archive passed, and the exported IPA's code signature and
+  provisioning profile both contain Critical Alerts. Upload completed at 14:44 UTC
+  on 5 December; processing and distribution completed at 14:46 UTC.
+- App Store Connect shows the build as **Approved** and **Testing** in Internal
+  Testers, which includes the account holder. Existing build 8 remains available;
+  the account was still running build 8 when availability was checked.
+- [Build 9 in App Store Connect](https://appstoreconnect.apple.com/teams/24bb299b-1637-46dc-a1c0-acbde89e9955/apps/6807124873/testflight/ios/071ba99f-3776-4141-976f-bf1cccbacfa4).
+- No iPhone was updated or tested audibly by the agent. Use the continuous test
+  and physical-device checklist above after updating from TestFlight.
+
 Current behavior supersedes the notification-only recovery behavior described
 in the original implementation notes below. No dosing or glucose-storage code
 has been changed.
