@@ -25,6 +25,25 @@ of healthy playback, call policy and a Stop racing an already queued retry. Nati
 SDK typechecking also covers the iOS player implementation. These checks do not
 substitute for repeating the continuous test on the affected iPhone.
 
+### Playback-recovery release: LoopFollow 8.0.0 (10)
+
+- Source commit: `2a5f3dc6bd1a66b63aba7cbd2979d05c28d4f2db`.
+- [Regression and iPhone-SDK checks](https://github.com/raresnv/LoopFollow/actions/runs/47540684940)
+  passed: 44 notifier/policy tests in each build configuration and 11 production
+  playback-controller tests, for 99 executions. The iOS backend typecheck passed.
+- [Signed release job, attempt 2](https://github.com/raresnv/LoopFollow/actions/runs/47531292133/attempts/2),
+  job `145738122660`, checked out source `2a5f3dc` from the feature branch.
+  The reused workflow retains its original run-head metadata; the checkout log
+  records the actual corrected source. The build again ran all 99 checks.
+- The full Release archive passed. Its exported IPA was verified as
+  **8.0.0 (10)** with Critical Alerts in the actual signature and provisioning
+  profile. Apple upload completed at 16:23 UTC on 5 December 2026; processing and
+  distribution completed at 16:25 UTC. No external tester notification emails were requested (`notify_external_testers: false`).
+- The affected iPhone's foreground continuous test still needs to be repeated
+  after installing build 10. Run it for at least a minute, confirm that it keeps
+  repeating, then press Stop and confirm it stays stopped. Also check the new
+  muted-status message if the alarm is intentionally silenced in the app.
+
 ## Continuous alarm — 5 December 2026
 
 A fresh reading strictly below 60 mg/dL starts a looping app-owned sound alongside
@@ -79,7 +98,7 @@ Implementation verification before release:
 ### Continuous-alarm TestFlight release
 
 - LoopFollow **8.0.0 (9)** was built from `9647769` by
-  [GitHub run 47531292133](https://github.com/raresnv/LoopFollow/actions/runs/47531292133).
+  [GitHub run 47531292133, attempt 1](https://github.com/raresnv/LoopFollow/actions/runs/47531292133/attempts/1).
   The full Release archive passed, and the exported IPA's code signature and
   provisioning profile both contain Critical Alerts. Upload completed at 14:44 UTC
   on 5 December; processing and distribution completed at 14:46 UTC.
