@@ -47,8 +47,8 @@ Implementation verification before release:
   whitespace checks pass.
 - Local full app builds are blocked by sandboxed Xcode workspace services
   (`is not a workspace file`); direct SwiftUI typechecking is blocked by its
-  macro plugin sandbox. Full app compilation and production signing are being
-  verified through the existing GitHub TestFlight workflows.
+  macro plugin sandbox. Full Release archives and production signing passed through the existing
+  GitHub TestFlight workflows for both apps; see the release results below.
 - No physical-iPhone audible test has been performed by this implementation.
 
 ### Continuous-alarm TestFlight release
@@ -64,6 +64,10 @@ Implementation verification before release:
 - [Build 9 in App Store Connect](https://appstoreconnect.apple.com/teams/24bb299b-1637-46dc-a1c0-acbde89e9955/apps/6807124873/testflight/ios/071ba99f-3776-4141-976f-bf1cccbacfa4).
 - No iPhone was updated or tested audibly by the agent. Use the continuous test
   and physical-device checklist above after updating from TestFlight.
+
+Default-branch promotion is awaiting explicit approval. Automatic approval review
+blocked the new feature's direct `main` update; no default branch was changed.
+The verified feature-branch TestFlight releases are available independently.
 
 Current behavior supersedes the notification-only recovery behavior described
 in the original implementation notes below. No dosing or glucose-storage code

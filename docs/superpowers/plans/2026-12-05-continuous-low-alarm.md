@@ -45,11 +45,24 @@ to episode tokens, and visible Stop controls on Home and in alarm settings.
 
 ### 4. Verification and delivery
 
-- [ ] Run behavioral tests in standard and critical configurations for both apps.
-- [ ] Run `git diff --check`, Swift parsing, and property-list validation.
-- [ ] Copy verified Loop changes into the workspace's pinned Loop checkout and
+- [x] Run behavioral tests in standard and critical configurations for both apps.
+- [x] Run `git diff --check`, Swift parsing, and property-list validation.
+- [x] Copy verified Loop changes into the workspace's pinned Loop checkout and
   build `LoopWorkspace` and `LoopFollow` for generic iOS with derived data in /tmp.
-- [ ] Review final changes and update each `CriticalAlerts.md` with behavior,
+- [x] Review final changes and update each `CriticalAlerts.md` with behavior,
   verification results and physical-device checklist. Commit source changes,
   pin the new Loop commit in LoopWorkspace, and continue the existing authorized
   TestFlight release process after verification.
+
+## Results
+
+41 behavioral tests pass in each configuration in each app (164 executions).
+Native local workspace and SwiftUI macro services were blocked by the sandbox;
+the actual iOS audio core typechecked locally and both full signed Release
+archives passed on GitHub runners. Loop 3.14.13 (61) and LoopFollow 8.0.0 (9)
+are Approved and Testing for the account holder. No physical iPhone test or app
+installation was performed by the agent.
+
+Default-branch promotion remains blocked pending explicit user approval by the
+automatic approval review. Existing `main` branches are unchanged; feature
+branches, original checkouts and all existing work remain preserved.
