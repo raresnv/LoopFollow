@@ -6,7 +6,9 @@ final class Storage {
     static let shared = Storage()
     var alarmConfiguration = AudioTestValue()
 }
-enum AlarmSound { static func stop() {} }
+enum AlarmSound { static func stop() {}
+    static func stopForUrgentAlarm() -> Float { 0 }
+}
 func isOnPhoneCall() -> Bool { false }
 final class LogManager {
     enum Category { case alarm }

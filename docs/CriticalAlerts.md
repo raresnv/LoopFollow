@@ -1,5 +1,33 @@
 # Below-60 glucose alerts
 
+## Maximum media-volume request — 6 December 2026
+
+The affected iPhone's log showed the continuous player successfully running on
+Speaker with `media volume=0.0`. The audible 3–4 second notification was separate
+from the inaudible loop. At the user's explicit request, urgent-low playback and
+its continuous test now request 100% system media volume. Ordinary alarm volume
+settings remain separate. Mute, Snooze All and disabling the feature still apply.
+
+The original volume is captured once per audible episode, remains unchanged
+through playback recoveries, and is restored on Stop or Mute. Taking over from an
+ordinary alarm transfers its original volume without queuing a delayed restore
+that could silence the urgent player. Stop invalidates pending verification and
+retry callbacks before restoring volume. A later unmute is a new audible episode.
+
+AVAudioSession.outputVolume is read-only. This uses the same MPVolumeView/UISlider
+technique as LoopFollow's existing volume override, with one retained system
+control and bounded verification of the actual output volume. A requested value
+is not treated as proof: success is logged only when observed volume is at least
+98%. If three requests are not confirmed, the UI instructs the user to raise media
+volume manually. The control is removed after Stop. Physical-device behavior,
+including a locked phone and the intended audio route, must be verified; iOS or
+the route may reject or limit a programmatic request. No private selectors or
+undocumented system-volume setter are used.
+
+The tests cover a zero-volume start, original-volume restoration, recovery without
+overwriting the snapshot, Stop racing a retry, refused and delayed system volume
+changes, ordinary-alarm handoff, and stale callbacks from previous episodes.
+
 ## Continuous playback recovery correction — 5 December 2026
 
 A device report on build 9 described the continuous test becoming silent while

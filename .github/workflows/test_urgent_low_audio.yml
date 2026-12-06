@@ -6,6 +6,7 @@ on:
     paths:
       - 'LoopFollow/Alarm/UrgentLowGlucose*.swift'
       - 'LoopFollow/ViewControllers/MainViewController.swift'
+      - 'LoopFollow/Controllers/AlarmSound.swift'
       - 'Scripts/**'
       - '.github/workflows/test_urgent_low_audio.yml'
 permissions:
@@ -25,5 +26,6 @@ jobs:
             LoopFollow/Alarm/UrgentLowGlucosePolicy.swift \
             LoopFollow/Alarm/UrgentLowGlucoseNotifier.swift \
             LoopFollow/Alarm/UrgentLowGlucosePlaybackRecovery.swift \
+            LoopFollow/Alarm/UrgentLowGlucoseVolumeOverride.swift \
             LoopFollow/Alarm/UrgentLowGlucoseAlarmSound.swift \
             Scripts/urgent-low-playback-tests/AppStubs.swift

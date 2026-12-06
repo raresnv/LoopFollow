@@ -200,7 +200,7 @@ platform :ios do
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
       notify_external_testers: false,
-      changelog: "Fixes continuous urgent-low and test alarms falling silent while still shown as active. Protects the shared audio session after spoken glucose announcements and checks actual playback, retrying after audio loss. Stop and Mute cancel recovery. The five-minute pause and new-low-reading requirement are unchanged. Please test continuous playback and Stop on your iPhone.",
+      changelog: "Urgent-low alarms and the continuous test now request maximum media volume, verify the observed system volume, and restore the previous volume on Stop or Mute. Recovery preserves the original volume snapshot, and Stop cancels queued volume retries. If iOS or the audio route does not apply the request, an on-screen warning explains how to raise volume manually. Critical Alerts, the below-60 trigger and five-minute acknowledgement pause are preserved.",
     )
   end
 

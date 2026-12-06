@@ -137,5 +137,82 @@ test("idle session notifications never create an alarm") {
     check(driver.starts == 0 && clock.pending == 0, "no unsolicited playback")
 }
 
+final class Volume: UrgentLowSystemVolume {
+    var outputVolume: Float = 0
+    var requests: [Float] = []
+    var acceptsChanges = true
+    func requestVolume(_ value: Float) {
+        requests.append(value)
+        if acceptsChanges { outputVolume = value }
+    }
+}
+
+test("urgent alarm requests maximum from a zero media volume") {
+    let volume = Volume(); let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    override.start()
+    check(volume.requests.last == 1 && volume.outputVolume == 1, "maximum requested instead of silent loop")
+}
+test("Stop restores the volume that preceded the alarm") {
+    for original: Float in [0, 0.35, 0.8, 1] {
+        let volume = Volume(); volume.outputVolume = original; let clock = Clock()
+        let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+        override.start()
+        check(volume.outputVolume == 1, "alarm first reaches maximum")
+        override.stop()
+        check(volume.outputVolume == original && !override.isActive, "restored original volume \(original)")
+    }
+}
+test("recovery requests never overwrite the original volume snapshot") {
+    let volume = Volume(); volume.outputVolume = 0.25; let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    override.start(); override.reapply(); override.start()
+    check(volume.outputVolume == 1, "reapplied alarm volume remains maximum")
+    override.stop()
+    check(volume.outputVolume == 0.25, "recovery cannot save the overridden 100 percent as original")
+}
+test("Stop prevents queued volume checks from setting maximum again") {
+    let volume = Volume(); volume.acceptsChanges = false; let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    override.start(); guard let pending = clock.jobs.last else { check(false, "volume verification must be scheduled"); return }
+    override.stop(); let requestsAfterStop = volume.requests.count
+    pending.action()
+    check(volume.requests.count == requestsAfterStop && volume.requests.last == 0, "Stop wins against a pending volume retry")
+}
+test("verification uses actual output volume and reports a refused request") {
+    let volume = Volume(); volume.acceptsChanges = false; let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    var verified = false; var issue: String?
+    override.onVerified = { _ in verified = true }; override.onIssue = { issue = $0 }
+    override.start()
+    for _ in 0..<4 { clock.tick() }
+    check(!verified && issue != nil, "a requested value is not proof of actual volume")
+    check(volume.requests.count == 3 && clock.pending == 0, "bounded volume requests")
+}
+test("a delayed system volume change is confirmed after it is applied") {
+    let volume = Volume(); volume.acceptsChanges = false; let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    var actual: Float?
+    override.onVerified = { actual = $0 }
+    override.start(); volume.outputVolume = 1; clock.tick()
+    check(actual == 1 && clock.pending == 0, "verify the system's observed maximum")
+}
+test("taking over an ordinary alarm restores its pre-override volume") {
+    let volume = Volume(); volume.outputVolume = 0.5; let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    override.start(previousVolume: 0.1); override.stop()
+    check(volume.outputVolume == 0.1, "transfer original volume from the ordinary alarm")
+}
+test("old volume callbacks cannot affect a new alarm episode") {
+    let volume = Volume(); let clock = Clock()
+    let override = UrgentLowGlucoseVolumeOverride(volume: volume, schedule: clock.schedule)
+    override.start(); guard let old = clock.jobs.last else { check(false, "volume verification must be scheduled"); return }; override.stop()
+    volume.outputVolume = 0.4; override.start(); let requestCount = volume.requests.count
+    old.action()
+    check(volume.requests.count == requestCount, "old callback discarded")
+    override.stop()
+    check(volume.outputVolume == 0.4, "new alarm restores its own original volume")
+}
+
 print("\(count) playback tests, \(failures) failures")
 exit(failures == 0 ? 0 : 1)

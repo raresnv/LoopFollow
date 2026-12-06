@@ -92,6 +92,17 @@ class AlarmSound {
         muted = false
     }
 
+    /// Hand off the original media volume without queuing a delayed restore
+    /// that could silence the urgent player's new maximum-volume request.
+    static func stopForUrgentAlarm() -> Float {
+        let original = Storage.shared.alarmConfiguration.value.overrideSystemOutputVolume
+            ? (systemOutputVolumeBeforeOverride ?? AVAudioSession.sharedInstance().outputVolume)
+            : AVAudioSession.sharedInstance().outputVolume
+        systemOutputVolumeBeforeOverride = nil
+        stop()
+        return original
+    }
+
     static func stop() {
         Observable.shared.alarmSoundPlaying.value = false
 

@@ -111,7 +111,7 @@ final class UrgentLowGlucosePlaybackRecovery {
         onIssue?(issue)
     }
 
-    private static func scheduleTimer(after delay: TimeInterval, action: @escaping () -> Void) -> Cancellation {
+    static func scheduleTimer(after delay: TimeInterval, action: @escaping () -> Void) -> Cancellation {
         let timer = Timer(timeInterval: delay, repeats: false) { _ in action() }
         // Keep monitoring during scrolling and other UI tracking modes too.
         RunLoop.main.add(timer, forMode: .common)

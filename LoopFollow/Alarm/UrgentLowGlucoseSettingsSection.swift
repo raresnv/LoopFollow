@@ -11,7 +11,7 @@ struct UrgentLowGlucoseAlarmBanner: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(alarm.isAlarmActive ? "Urgent low alarm active" : "Test alarm active")
                     .font(.headline)
-                Text("The alarm stays active until you stop it. Playback uses your media volume and audio route.")
+                Text("The alarm requests 100% media volume and stays active until you stop it. Stop restores your previous media volume.")
                     .font(.footnote)
                 if !alarm.requiresAudioSession {
                     Text("Alarm sounds are muted in the app. Unmute in Alarms settings to hear this alarm.")
@@ -63,14 +63,14 @@ struct UrgentLowGlucoseSettingsSection: View {
                 testing = true
                 alarm.sendTestAlert { error in
                     testing = false
-                    testResult = error ?? "Test started. Tap Stop Test Alarm to stop it. Check playback with the phone locked, Silent Mode on and Sleep Focus on. Raise media volume if needed."
+                    testResult = error ?? "Test started at requested maximum media volume. Tap Stop Test Alarm to stop it and restore the previous volume. Check playback with the phone locked, Silent Mode on and Sleep Focus on."
                 }
             }.disabled(testing || !enabled || alarm.isAlarmActive || alarm.isTestAlarmActive)
             if let testResult = testResult { Text(testResult).font(.footnote).foregroundColor(.secondary) }
         } header: {
             Text("Urgent Low Glucose")
         } footer: {
-            Text("A fresh sensor reading below 60 mg/dL starts a continuous alarm. Recovery does not stop it. Stop silences it for five minutes; only a new low reading can restart it. Looping audio uses media volume and the current audio route, and requires the app to keep running. System interruptions can pause it. Critical notifications separately sound through Silent Mode and Focus when permitted; otherwise a standard notification is used. " + muteExplanation)
+            Text("A fresh sensor reading below 60 mg/dL starts a continuous alarm. Recovery does not stop it. Stop silences it for five minutes; only a new low reading can restart it. Looping audio requests maximum media volume on the current audio route and restores the previous volume on Stop or Mute. If iOS does not apply the volume request, a warning is shown. The app must keep running. System interruptions can pause it. Critical notifications separately sound through Silent Mode and Focus when permitted; otherwise a standard notification is used. " + muteExplanation)
         }
         .onAppear(perform: refreshStatus)
         .onChange(of: scenePhase) { phase in if phase == .active { refreshStatus() } }
