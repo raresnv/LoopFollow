@@ -28,6 +28,38 @@ The tests cover a zero-volume start, original-volume restoration, recovery witho
 overwriting the snapshot, Stop racing a retry, refused and delayed system volume
 changes, ordinary-alarm handoff, and stale callbacks from previous episodes.
 
+Physical-iPhone checks for the maximum-volume change:
+
+1. Select the intended audio route and set media volume to zero in Control Center.
+   Start **Play Continuous Test Alarm (Loud)**. Confirm the media volume rises and
+   the alarm keeps repeating for at least one minute while the app stays open.
+2. Press Stop. Confirm sound stays stopped and media volume returns to zero.
+   Repeat from a nonzero starting volume and confirm that exact volume returns.
+3. Repeat with Silent Mode and Sleep Focus enabled and then with the phone locked.
+   Check Mute/Snooze All and the intended Bluetooth or headphone route separately.
+4. In Menu → View Log, search `UrgentLowAudio`. Look for
+   `Maximum media volume verified (actual=...)`; an observed value, rather than a
+   requested slider value, confirms the override. If the request is refused, the
+   alarm status should show the instruction to raise volume manually.
+
+### Maximum-volume release: LoopFollow 8.0.0 (11)
+
+- Source commit: `a9f1f89006453c2c07cea564250eb7f8dbfde3fd`.
+- [Hosted regression and iPhone-SDK checks](https://github.com/raresnv/LoopFollow/actions/runs/47636807179)
+  passed: 44 notifier/policy tests in each build configuration and 19 playback and
+  volume-controller tests, for 107 executions. The iOS backend typecheck passed.
+- [Signed TestFlight release](https://github.com/raresnv/LoopFollow/actions/runs/47636819539),
+  build job `146042173652`, checked out source `a9f1f89` and repeated all 107 checks.
+  The full Release archive passed, and the exported IPA was verified as
+  **8.0.0 (11)** with Critical Alerts in its code signature and provisioning profile.
+- On 6 December 2026, signing verification completed at 10:18 UTC, Apple upload at
+  10:20 UTC, and processing and tester distribution at 10:23 UTC. The release
+  workflow completed successfully. No external tester notification emails were
+  requested (`notify_external_testers: false`).
+- The volume request, audible loop, locked-phone behavior and volume restoration
+  still require the physical-iPhone checks above. Automated checks and a signed
+  archive do not establish that iOS accepted the volume request on that device.
+
 ## Continuous playback recovery correction — 5 December 2026
 
 A device report on build 9 described the continuous test becoming silent while
