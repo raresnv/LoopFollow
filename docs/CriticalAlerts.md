@@ -191,9 +191,11 @@ Implementation verification before release:
 - No iPhone was updated or tested audibly by the agent. Use the continuous test
   and physical-device checklist above after updating from TestFlight.
 
-Default-branch promotion is awaiting explicit approval. Automatic approval review
-blocked the new feature's direct `main` update; no default branch was changed.
-The verified feature-branch TestFlight releases are available independently.
+On 20 December 2026, `main` incorporated the LoopFollow 9.0.0 (12) changes.
+The scheduled Build LoopFollow workflow checks for upstream changes on Sundays.
+It builds from `main` after a successful sync with new commits or on the second
+Sunday of the month. Resolve upstream merge conflicts before retrying a failed
+sync. The release runs the alarm checks and verifies the signed app before upload.
 
 Current behavior supersedes the notification-only recovery behavior described
 in the original implementation notes below. No dosing or glucose-storage code
