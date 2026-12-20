@@ -46,3 +46,28 @@ jobs:
           FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
           FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
           FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+
+      - name: Provision only the new notification extension with Xcode
+        env:
+          TEAMID: ${{ secrets.TEAMID }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID }}
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d "$RUNNER_TEMP/extension.XXXXXX")"
+          key="$keydir/AuthKey_${FASTLANE_KEY_ID}.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$FASTLANE_KEY" > "$key"
+          unset FASTLANE_KEY
+          xcodebuild -project LoopFollow.xcodeproj -target LoopFollowNotificationService \
+            -configuration Debug -sdk iphoneos LF_DEVELOPMENT_TEAM="$TEAMID" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" \
+            -authenticationKeyID "$FASTLANE_KEY_ID" -authenticationKeyIssuerID "$FASTLANE_ISSUER_ID" \
+            SYMROOT="$RUNNER_TEMP/lf-extension" build
+          profile="$RUNNER_TEMP/lf-extension/Debug-iphoneos/LoopFollowNotificationService.appex/embedded.mobileprovision"
+          security cms -D -i "$profile" | python3 -c 'import os, plistlib, sys
+          groups = plistlib.loads(sys.stdin.buffer.read())["Entitlements"]["com.apple.security.application-groups"]
+          assert "group.com." + os.environ["TEAMID"] + ".LoopFollow" in groups
+          print("Verified LoopFollow App Group on notification extension")'
