@@ -1,5 +1,27 @@
 # Below-60 glucose alerts
 
+## LoopFollow 9.0.0 (12) — 20 December 2026
+
+[TestFlight build 12](https://appstoreconnect.apple.com/teams/24bb299b-1637-46dc-a1c0-acbde89e9955/apps/6807124873/testflight/ios/22c3a99a-3452-4356-bdd3-4fa2da6b4a2d)
+was built from `44730a600c12e12ee8257a6fbb13ee94e7d94708` on
+`codex/critical-low-glucose-alerts`, based on upstream `v9.0.0`.
+The local urgent-low alarm runs before LF Hub filters ordinary alarms. Its Stop
+actions share notification registration with Hub acknowledgement and snooze.
+Speech and ordinary alarms keep the shared audio session active while urgent
+playback needs it. APNs key migration and remote settings export now account
+for the target environment.
+
+- Seven local APNs tests passed. The [release workflow](https://github.com/raresnv/LoopFollow/actions/runs/50622966570)
+  passed 44 checks in each notification configuration and 19 playback and
+  volume checks. It verified Critical Alerts in the signed app and profile,
+  plus the shared LoopFollow App Group in the notification extension signature
+  and profile. The existing distribution certificate remained valid.
+- Apple received the upload at 12:20 UTC and finished processing at 12:23 UTC.
+  At verification, Internal Testers showed **Testing** and External Testers
+  showed **Waiting for Review**. The workflow did not request tester emails.
+- Physical iPhone playback, locked-screen behavior, volume restoration and
+  remote delivery remain unverified for this build.
+
 ## Maximum media-volume request — 6 December 2026
 
 The affected iPhone's log showed the continuous player successfully running on
