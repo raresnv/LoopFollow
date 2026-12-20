@@ -124,4 +124,21 @@ struct APNsCredentialSelectorTests {
             remoteProductionEnvironment: false
         ))
     }
+
+    @Test("Migration only adopts a known same-team key in the same environment")
+    func migrationRequiresKnownMatchingTeamAndEnvironment() {
+        for production in [false, true] {
+            for team in ["", "TEAM_A", "TEAM_B"] {
+                for remoteProduction in [false, true] {
+                    let allowed = APNsCredentialSelector.canAdoptRemoteKey(
+                        loopFollowTeamId: "TEAM_A",
+                        loopFollowProductionEnvironment: production,
+                        remoteTeamId: team,
+                        remoteProductionEnvironment: remoteProduction
+                    )
+                    #expect(allowed == (team == "TEAM_A" && production == remoteProduction))
+                }
+            }
+        }
+    }
 }

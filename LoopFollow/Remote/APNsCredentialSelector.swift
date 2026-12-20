@@ -22,6 +22,17 @@ enum APNsCredentialSelector {
             remoteProductionEnvironment != loopFollowProductionEnvironment
     }
 
+    // Migration requires a known team. Sending can fall back to the local team.
+    static func canAdoptRemoteKey(
+        loopFollowTeamId: String,
+        loopFollowProductionEnvironment: Bool,
+        remoteTeamId: String,
+        remoteProductionEnvironment: Bool
+    ) -> Bool {
+        !remoteTeamId.isEmpty && remoteTeamId == loopFollowTeamId &&
+            remoteProductionEnvironment == loopFollowProductionEnvironment
+    }
+
     static func select(
         loopFollowCredentials: APNsCredentials,
         loopFollowProductionEnvironment: Bool,

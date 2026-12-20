@@ -106,12 +106,15 @@ extension Storage {
         debugLogLevel.value = true
     }
 
-    /// Commands to a Loop or Trio app of LoopFollow's own team are signed with LoopFollow's
-    /// key: without a valid one, the remote key becomes it when the remote team is known
-    /// and is this build's team.
+    /// Only adopt a remote key when its team and APNs environment both match.
     func adoptRemoteKeyAsLoopFollowKey() {
         let lfTeamId = BuildDetails.default.teamID ?? ""
-        guard RemoteSigningKey.sameTeam(lfTeamID: lfTeamId, remoteTeamID: teamId.value ?? ""),
+        guard APNsCredentialSelector.canAdoptRemoteKey(
+            loopFollowTeamId: lfTeamId,
+            loopFollowProductionEnvironment: BuildDetails.default.isTestFlightBuild(),
+            remoteTeamId: teamId.value ?? "",
+            remoteProductionEnvironment: productionEnvironment.value
+        ),
               !APNsCredentialValidator.hasValidLoopFollowKey,
               APNsCredentialValidator.isFullyConfigured(keyId: remoteKeyId.value, apnsKey: remoteApnsKey.value)
         else { return }

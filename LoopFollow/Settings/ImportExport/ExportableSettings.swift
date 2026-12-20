@@ -246,23 +246,26 @@ struct RemoteSettingsExport: Codable {
     let loopMaxFutureCarbHours: Int?
     let device: String
 
-    /// The key fields carry the key that signs commands, so a phone of the same team
-    /// gets LoopFollow's own key from them; without one, the remote key as stored.
+    /// Export the same signing key used for commands, including mixed APNs environments.
     static func fromCurrentStorage() -> RemoteSettingsExport {
         let storage = Storage.shared
-        let signing = RemoteSigningKey.resolve(
-            lfTeamID: BuildDetails.default.teamID ?? "",
-            remoteTeamID: storage.teamId.value ?? "",
-            lfKey: (storage.lfApnsKey.value, storage.lfKeyId.value),
-            remoteKey: (storage.remoteApnsKey.value, storage.remoteKeyId.value)
+        let signing = APNsCredentialSelector.select(
+            loopFollowCredentials: APNsCredentials(apnsKey: storage.lfApnsKey.value,
+                                                   keyId: storage.lfKeyId.value,
+                                                   teamId: BuildDetails.default.teamID ?? ""),
+            loopFollowProductionEnvironment: BuildDetails.default.isTestFlightBuild(),
+            remoteCredentials: APNsCredentials(apnsKey: storage.remoteApnsKey.value,
+                                               keyId: storage.remoteKeyId.value,
+                                               teamId: storage.teamId.value ?? ""),
+            remoteProductionEnvironment: storage.productionEnvironment.value
         )
         return RemoteSettingsExport(
             version: AppVersionManager().version(),
             remoteType: storage.remoteType.value,
             user: storage.user.value,
             sharedSecret: storage.sharedSecret.value,
-            remoteApnsKey: signing.key.isEmpty ? storage.remoteApnsKey.value : signing.key,
-            remoteKeyId: signing.key.isEmpty ? storage.remoteKeyId.value : signing.keyID,
+            remoteApnsKey: signing.apnsKey.isEmpty ? storage.remoteApnsKey.value : signing.apnsKey,
+            remoteKeyId: signing.apnsKey.isEmpty ? storage.remoteKeyId.value : signing.keyId,
             teamId: storage.teamId.value,
             maxBolus: storage.maxBolus.value.doubleValue(for: .internationalUnit()),
             maxCarbs: storage.maxCarbs.value.doubleValue(for: .gram()),
@@ -287,7 +290,6 @@ struct RemoteSettingsExport: Codable {
         storage.remoteApnsKey.value = remoteApnsKey
         storage.remoteKeyId.value = remoteKeyId
         storage.teamId.value = teamId
-        storage.adoptRemoteKeyAsLoopFollowKey()
         storage.maxBolus.value = HKQuantity(unit: .internationalUnit(), doubleValue: maxBolus)
         storage.maxCarbs.value = HKQuantity(unit: .gram(), doubleValue: maxCarbs)
         storage.maxProtein.value = HKQuantity(unit: .gram(), doubleValue: maxProtein)
@@ -295,6 +297,7 @@ struct RemoteSettingsExport: Codable {
         storage.mealWithBolus.value = mealWithBolus
         storage.mealWithFatProtein.value = mealWithFatProtein
         storage.productionEnvironment.value = productionEnvironment
+        storage.adoptRemoteKeyAsLoopFollowKey()
         storage.loopAPNSQrCodeURL.value = loopAPNSQrCodeURL
         if let loopLollipopAbsorptionMinutes {
             storage.loopLollipopAbsorptionMinutes.value = loopLollipopAbsorptionMinutes

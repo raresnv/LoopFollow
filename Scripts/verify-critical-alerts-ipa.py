@@ -29,3 +29,21 @@ with tempfile.TemporaryDirectory() as temporary:
     assert profile["Entitlements"]["application-identifier"] == entitlements["application-identifier"]
     assert entitlements["application-identifier"].endswith("." + identifier)
     print(f"Verified {identifier} {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}): signed Critical Alerts enabled")
+
+    group_key = "com.apple.security.application-groups"
+    group = "group." + identifier
+    assert group in entitlements.get(group_key, []), "Missing main app group"
+    extension = app / "PlugIns" / "LoopFollowNotificationService.appex"
+    extension_info = plistlib.loads((extension / "Info.plist").read_bytes())
+    extension_id = identifier + ".LoopFollowNotificationService"
+    assert extension_info["CFBundleIdentifier"] == extension_id
+    signature = subprocess.check_output(["codesign", "-d", "--entitlements", ":-", str(extension)])
+    signed = plistlib.loads(signature[signature.index(b"<?xml"):])
+    provisioned = plistlib.loads(subprocess.check_output([
+        "security", "cms", "-D", "-i", str(extension / "embedded.mobileprovision")
+    ]))["Entitlements"]
+    assert signed["application-identifier"] == entitlements["application-identifier"] + ".LoopFollowNotificationService"
+    assert provisioned["application-identifier"] == signed["application-identifier"]
+    assert group in signed.get(group_key, []), "Missing signed notification service group"
+    assert group in provisioned.get(group_key, []), "Missing provisioned notification service group"
+    print("Verified notification service signature and shared LoopFollow App Group")
