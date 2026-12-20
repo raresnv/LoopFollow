@@ -6,7 +6,7 @@
 unique_id = ${DEVELOPMENT_TEAM}
 
 //Version (DEFAULT)
-LOOP_FOLLOW_MARKETING_VERSION = 8.0.0
+LOOP_FOLLOW_MARKETING_VERSION = 9.0.0
 
 // Optional Apple-approved Critical Alerts signing configuration.
 LOOPFOLLOW_ENTITLEMENTS = LoopFollow/Loop Follow.entitlements
