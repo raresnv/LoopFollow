@@ -268,6 +268,9 @@ platform :ios do
         end
       end
     end
+    groups = app.get_beta_groups.select { |g| ["Internal Testers", "External Testers"].include?(g.name) }
+    UI.message("Matched #{groups.size} named groups including #{groups.count(&:is_internal_group)} internal")
+    UI.user_error!("Expected both tester groups") unless groups.size == 2 && groups.count(&:is_internal_group) == 1
     recent = lambda { Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 30).first(10) }
     builds = recent.call
     builds.each { |b| UI.message("Recent #{b.pre_release_version&.platform} #{b.pre_release_version&.version} (#{b.version}) processing=#{b.processing_state}") }
@@ -276,10 +279,13 @@ platform :ios do
     end
     fetch_build = lambda { select_build.call(recent.call) }
     build = select_build.call(builds)
+    30.times do
+      break if build && build.processing_state != "PROCESSING"
+      UI.message("Awaiting Apple processing of 9.0.0 (15)")
+      sleep(30)
+      build = fetch_build.call
+    end
     UI.user_error!("Expected valid processed build 15") unless build && build.version.to_s == "15" && build.processing_state == "VALID"
-    groups = app.get_beta_groups.select { |g| ["Internal Testers", "External Testers"].include?(g.name) }
-    UI.message("Matched #{groups.size} named groups including #{groups.count(&:is_internal_group)} internal")
-    UI.user_error!("Expected both tester groups") unless groups.size == 2 && groups.count(&:is_internal_group) == 1
     internal = groups.find(&:is_internal_group)
     unless internal.has_access_to_all_builds || internal.fetch_builds.any? { |b| b.id == build.id }
       build.add_beta_groups(beta_groups: [internal])
