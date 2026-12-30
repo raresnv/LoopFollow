@@ -296,7 +296,8 @@ platform :ios do
       app_version: "9.0.0",
       build_number: "15",
       distribute_only: true,
-      skip_waiting_for_build_processing: true,
+      skip_waiting_for_build_processing: false,
+      submit_beta_review: true,
       api_key: api_key,
       distribute_external: true,
       groups: ["External Testers"],
@@ -308,9 +309,12 @@ platform :ios do
     build = fetch_build.call
     detail = build.build_beta_detail
     UI.message("TestFlight build #{build.version} processing=#{build.processing_state} internal=#{detail.internal_build_state} external=#{detail.external_build_state}")
+    UI.message("TestFlight notify=#{detail.auto_notify_enabled}")
+    UI.user_error!("External notification mismatch") unless detail.auto_notify_enabled == false
     groups.each do |group|
       included = group.has_access_to_all_builds || group.fetch_builds.any? { |candidate| candidate.id == build.id }
       UI.message("TestFlight #{group.name} includes build 15=#{included}")
+      UI.user_error!("Missing group assignment") unless included
     end
   end
 
