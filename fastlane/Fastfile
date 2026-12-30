@@ -247,31 +247,46 @@ platform :ios do
       key_content: "#{FASTLANE_KEY}"
     )
     
+    app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+    UI.user_error!("Unexpected app") unless app && app.id.to_s == "6807124873"
+    fetch_build = lambda do
+      Spaceship::ConnectAPI::Build.all(app_id: app.id, version: "9.0.0", build_number: "15", platform: "IOS").first
+    end
+    build = nil
+    40.times do
+      build = fetch_build.call
+      UI.message("LoopFollow 9.0.0 (15) processing=#{build&.processing_state || 'PENDING'}")
+      break if build && build.processing_state != "PROCESSING"
+      sleep(20)
+    end
+    UI.user_error!("Expected valid processed build 15") unless build && build.version.to_s == "15" && build.processing_state == "VALID"
+    groups = app.get_beta_groups.select { |g| ["Internal Testers", "External Testers"].include?(g.name) }
+    UI.user_error!("Expected both tester groups") unless groups.size == 2 && groups.count(&:is_internal_group) == 1
+    internal = groups.find(&:is_internal_group)
+    unless internal.has_access_to_all_builds || internal.fetch_builds.any? { |b| b.id == build.id }
+      build.add_beta_groups(beta_groups: [internal])
+    end
     upload_to_testflight(
+      app_identifier: APP_IDENTIFIER,
+      app_platform: "ios",
+      app_version: "9.0.0",
+      build_number: "15",
+      distribute_only: true,
+      skip_waiting_for_build_processing: true,
       api_key: api_key,
-      skip_submission: false,
-      ipa: "LoopFollow.ipa",
-      skip_waiting_for_build_processing: false,
       distribute_external: true,
-      groups: TESTFLIGHT_GROUPS,
+      groups: ["External Testers"],
       notify_external_testers: false,
+      reject_build_waiting_for_review: false,
       changelog: "Adjusts Nightscout polling for one-minute readings, including LinX Direct. Reduces duplicate Live Activity pushes and retries failed updates. Check that the time of the latest reading advances on the Lock Screen while LoopFollow stays in the background.",
     )
 
-    # Report only the processed build status and tester group membership.
-    begin
-      app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
-      number = get_build_number(xcodeproj: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj")
-      build = Spaceship::ConnectAPI::Build.all(app_id: app.id, build_number: number.to_s, platform: "IOS").first
-      detail = build.build_beta_detail
-      UI.message("TestFlight build #{build.version} processing=#{build.processing_state} internal=#{detail.internal_build_state} external=#{detail.external_build_state}")
-      groups = Spaceship::ConnectAPI.get_beta_groups(filter: { app: app.id }).to_models
-      groups.select { |group| group.is_internal_group || TESTFLIGHT_GROUPS.include?(group.name) }.each do |group|
-        included = group.has_access_to_all_builds || group.fetch_builds.any? { |candidate| candidate.id == build.id }
-        UI.message("TestFlight #{group.is_internal_group ? 'internal' : 'external'} group includes this build=#{included}")
-      end
-    rescue StandardError => error
-      UI.important("Could not confirm TestFlight status after upload (#{error.class})")
+    build = fetch_build.call
+    detail = build.build_beta_detail
+    UI.message("TestFlight build #{build.version} processing=#{build.processing_state} internal=#{detail.internal_build_state} external=#{detail.external_build_state}")
+    groups.each do |group|
+      included = group.has_access_to_all_builds || group.fetch_builds.any? { |candidate| candidate.id == build.id }
+      UI.message("TestFlight #{group.name} includes build 15=#{included}")
     end
   end
 
