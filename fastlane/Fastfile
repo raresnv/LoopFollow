@@ -249,18 +249,36 @@ platform :ios do
     
     app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
     UI.user_error!("Unexpected app") unless app && app.id.to_s == "6807124873"
-    fetch_build = lambda do
-      Spaceship::ConnectAPI::Build.all(app_id: app.id, version: "9.0.0", build_number: "15", platform: "IOS").first
+    require "net/http"
+    require "json"
+    uri = URI("https://api.appstoreconnect.apple.com/v1/apps/#{app.id}/buildUploads?limit=30")
+    request = Net::HTTP::Get.new(uri)
+    request["Authorization"] = "Bearer #{Spaceship::ConnectAPI.token.text}"
+    reply = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
+    UI.message("Upload query HTTP #{reply.code}")
+    if reply.code == "200"
+      JSON.parse(reply.body).fetch("data").each do |upload|
+        at = upload.fetch("attributes")
+        next unless at["cfBundleVersion"].to_s == "15"
+        state = at["state"]
+        status = state.is_a?(Hash) ? state["state"] : state
+        UI.message("Upload #{at['platform']} #{at['cfBundleShortVersionString']} (15) status=#{status}")
+        if state.is_a?(Hash)
+          Array(state["errors"]).each { |err| UI.message("Upload error #{err['code']} #{err['description'].to_s.slice(0,350)}") }
+        end
+      end
     end
-    build = nil
-    40.times do
-      build = fetch_build.call
-      UI.message("LoopFollow 9.0.0 (15) processing=#{build&.processing_state || 'PENDING'}")
-      break if build && build.processing_state != "PROCESSING"
-      sleep(20)
+    recent = lambda { Spaceship::ConnectAPI::Build.all(app_id: app.id, limit: 30).first(10) }
+    builds = recent.call
+    builds.each { |b| UI.message("Recent #{b.pre_release_version&.platform} #{b.pre_release_version&.version} (#{b.version}) processing=#{b.processing_state}") }
+    select_build = lambda do |list|
+      list.find { |b| b.version.to_s == "15" && b.pre_release_version&.version == "9.0.0" && b.pre_release_version&.platform == "IOS" }
     end
+    fetch_build = lambda { select_build.call(recent.call) }
+    build = select_build.call(builds)
     UI.user_error!("Expected valid processed build 15") unless build && build.version.to_s == "15" && build.processing_state == "VALID"
     groups = app.get_beta_groups.select { |g| ["Internal Testers", "External Testers"].include?(g.name) }
+    UI.message("Matched #{groups.size} named groups including #{groups.count(&:is_internal_group)} internal")
     UI.user_error!("Expected both tester groups") unless groups.size == 2 && groups.count(&:is_internal_group) == 1
     internal = groups.find(&:is_internal_group)
     unless internal.has_access_to_all_builds || internal.fetch_builds.any? { |b| b.id == build.id }
