@@ -16,6 +16,28 @@ import UserNotifications
 // no banner/Dynamic Island presentation); APNs push-to-start is the creation
 // path in the background. Updates go over APNs self-push.
 
+struct LiveUpdateDelivery {
+    private var nextPush = Date.distantPast
+    private var pending = false
+
+    func canPush(background: Bool, now: Date) -> Bool {
+        background && now >= nextPush
+    }
+
+    func retryDue(now: Date) -> Bool {
+        pending && now >= nextPush
+    }
+
+    mutating func didAttempt(accepted: Bool, now: Date) {
+        pending = !accepted
+        nextPush = now.addingTimeInterval(accepted ? 20 : 45)
+    }
+
+    mutating func deferLatest() {
+        pending = true
+    }
+}
+
 final class LiveActivityManager {
     static let shared = LiveActivityManager()
     private init() {
@@ -269,10 +291,6 @@ final class LiveActivityManager {
             // Direct ActivityKit update — app is still active at this point.
             await activity.update(content)
             LogManager.shared.log(category: .general, message: "[LA] resign-active flush sent seq=\(nextSeq)", isDebug: true)
-            // Also send APNs so the extension receives the latest token-based update.
-            if let token = pushToken, APNsCredentialValidator.hasValidLoopFollowKey {
-                await APNSClient.shared.sendLiveActivityUpdate(pushToken: token, state: state)
-            }
         }
     }
 
@@ -525,6 +543,7 @@ final class LiveActivityManager {
     private var updateTask: Task<Void, Never>?
     private var seq: Int = 0
     private var lastUpdateTime: Date?
+    private var delivery = LiveUpdateDelivery()
     private var pushToken: String?
     private var tokenObservationTask: Task<Void, Never>?
     private lazy var refreshCoalescer = RefreshCoalescer(delay: 20) { [weak self] reason in
@@ -1165,7 +1184,7 @@ final class LiveActivityManager {
 
         let now = Date()
         let timeSinceLastUpdate = now.timeIntervalSince(lastUpdateTime ?? .distantPast)
-        let forceRefreshNeeded = timeSinceLastUpdate >= 5 * 60
+        let forceRefreshNeeded = timeSinceLastUpdate >= 5 * 60 || delivery.retryDue(now: now)
         // Capture dedup result BEFORE saving so the store comparison is valid.
         let snapshotUnchanged = GlucoseSnapshotStore.shared.load() == snapshot
         let thresholdsChanged = LAAppGroupSettings.thresholdsMgdl() != UnitSettingsStore.shared.effectiveThresholds()
@@ -1242,7 +1261,7 @@ final class LiveActivityManager {
             producedAt: Date(),
         )
 
-        updateTask = Task { [weak self] in
+        updateTask = Task { @MainActor [weak self] in
             guard let self else { return }
 
             if activity.activityState == .ended || activity.activityState == .dismissed {
@@ -1258,50 +1277,27 @@ final class LiveActivityManager {
 
             if Task.isCancelled { return }
 
-            // Dual-path update strategy:
-            // - Foreground: direct ActivityKit update works reliably.
-            // - Background: direct update silently fails due to the audio session
-            //   limitation. APNs self-push is the only reliable delivery path.
-            //   Both paths are attempted when applicable; APNs is the authoritative
-            //   background mechanism.
-            let isForeground = await MainActor.run {
-                UIApplication.shared.applicationState == .active
-            }
-
-            if isForeground {
-                await activity.update(content)
-            } else {
-                LogManager.shared.log(
-                    category: .general,
-                    message: "[LA] update seq=\(nextSeq) — app backgrounded, direct ActivityKit update skipped, relying on APNs",
-                    isDebug: true
-                )
-            }
-
-            if Task.isCancelled { return }
-
-            guard current?.id == activityID else {
-                LogManager.shared.log(category: .general, message: "Live Activity update — activity ID mismatch, discarding")
+            // Local delivery is best effort in the background. Avoid duplicate
+            // self-pushes during foreground updates and the resign-active flush.
+            let background = UIApplication.shared.applicationState == .background
+            await activity.update(content)
+            guard !Task.isCancelled, current?.id == activityID, seq == nextSeq else { return }
+            if !background {
+                lastUpdateTime = Date()
                 return
             }
-
-            lastUpdateTime = Date()
-            LogManager.shared.log(category: .general, message: "[LA] updated id=\(activityID) seq=\(nextSeq) reason=\(reason)", isDebug: true)
-
-            if !APNsCredentialValidator.hasValidLoopFollowKey {
-                LogManager.shared.log(
-                    category: .general,
-                    message: "[LA] update seq=\(nextSeq) reason=\(reason) — no APN key of this app's own, APNs skipped",
-                    isDebug: true
-                )
-            } else if let token = pushToken {
-                await APNSClient.shared.sendLiveActivityUpdate(pushToken: token, state: state)
-            } else {
-                LogManager.shared.log(
-                    category: .general,
-                    message: "[LA] update seq=\(nextSeq) reason=\(reason) — no push token yet, APNs skipped"
-                )
+            guard delivery.canPush(background: background, now: Date()) else {
+                delivery.deferLatest()
+                return
             }
+            guard APNsCredentialValidator.hasValidLoopFollowKey, let token = pushToken else {
+                delivery.didAttempt(accepted: false, now: Date())
+                return
+            }
+            let accepted = await APNSClient.shared.sendLiveActivityUpdate(pushToken: token, state: state)
+            guard !Task.isCancelled, current?.id == activityID, seq == nextSeq else { return }
+            delivery.didAttempt(accepted: accepted, now: Date())
+            if accepted { lastUpdateTime = Date() }
         }
     }
 
@@ -1326,6 +1322,7 @@ final class LiveActivityManager {
         if launchBoundActivityId == nil {
             launchBoundActivityId = Storage.shared.laBoundActivityId.value
         }
+        if current?.id != activity.id { delivery = LiveUpdateDelivery() }
         current = activity
         currentBindReason = logReason
         Storage.shared.laBoundActivityId.value = activity.id

@@ -231,6 +231,8 @@ jobs:
 
       - name: Verify and enable approved Critical Alerts
         run: |
+          bash Scripts/test-minute-poll.sh
+          bash Scripts/test-activity-delivery.sh
           bash Scripts/test-critical-alerts.sh
           python3 Scripts/configure-critical-alerts.py enable
 

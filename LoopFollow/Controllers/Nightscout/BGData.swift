@@ -192,7 +192,11 @@ extension MainViewController {
                                       message: "Reading is close to 5 minutes old (\(secondsAgo) sec). Scheduling next fetch in 5 seconds.",
                                       isDebug: true)
             } else {
-                delayToSchedule = 300 - secondsAgo + Double(Storage.shared.bgUpdateDelay.value)
+                let offset = Double(Storage.shared.bgUpdateDelay.value)
+                delayToSchedule = MinutePolling.delay(source: sourceName,
+                                                       timestamps: data.prefix(6).map { $0.date },
+                                                       age: secondsAgo,
+                                                       offset: offset, linxDirect: latestReading.isLinxDirect) ?? (300 - secondsAgo + offset)
                 LogManager.shared.log(category: .nightscout,
                                       message: "Fresh reading. Scheduling next fetch in \(delayToSchedule) seconds.",
                                       isDebug: true)
@@ -341,5 +345,23 @@ extension MainViewController {
             }
             Storage.shared.lastBGChecked.value = Date()
         }
+    }
+}
+
+/// Match the recent server cadence without changing alarm, BLE or Dexcom scheduling.
+enum MinutePolling {
+    static func delay(source: String, timestamps: [Double], age: Double, offset: Double, linxDirect: Bool = false) -> Double? {
+        guard source == "Nightscout", age >= 0, age < 300, !timestamps.isEmpty else { return nil }
+        let gaps = zip(timestamps, timestamps.dropFirst()).map { $0 - $1 }
+        func minute(_ gap: Double) -> Bool { (50 ... 70).contains(gap) }
+        if !linxDirect {
+            guard gaps.count >= 3, minute(gaps[0]) || (110 ... 130).contains(gaps[0]),
+                  gaps.filter(minute).count >= 3 else { return nil }
+        }
+
+        // If the server missed a reading, back off instead of polling in a tight loop.
+        if age >= 180 { return 60 }
+        if age > 60 + offset { return 30 }
+        return max(10, 60 - age + offset)
     }
 }

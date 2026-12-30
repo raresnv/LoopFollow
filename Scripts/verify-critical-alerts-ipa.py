@@ -24,6 +24,10 @@ with tempfile.TemporaryDirectory() as temporary:
     profile = plistlib.loads(subprocess.check_output([
         "security", "cms", "-D", "-i", str(app / "embedded.mobileprovision")
     ]))
+    assert info.get("NSSupportsLiveActivitiesFrequentUpdates") is True
+    assert entitlements.get("aps-environment") == "production", "Expected production APNs signature"
+    assert profile["Entitlements"].get("aps-environment") == "production", "Expected production APNs profile"
+    print("Verified production APNs and frequent Live Activity updates")
     assert entitlements.get(key) is True, "Critical Alerts absent from signature"
     assert profile["Entitlements"].get(key) is True, "Critical Alerts absent from profile"
     assert profile["Entitlements"]["application-identifier"] == entitlements["application-identifier"]

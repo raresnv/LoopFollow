@@ -38,17 +38,17 @@ class APNSClient {
     func sendLiveActivityUpdate(
         pushToken: String,
         state: GlucoseLiveActivityAttributes.ContentState,
-    ) async {
+    ) async -> Bool {
         guard let jwt = JWTManager.shared.getOrGenerateJWT(keyId: lfKeyId, teamId: lfTeamId, apnsKey: lfApnsKey) else {
             LogManager.shared.log(category: .apns, message: "APNs failed to generate JWT for Live Activity push")
-            return
+            return false
         }
 
         let payload = buildPayload(state: state)
 
         guard let url = URL(string: "\(apnsHost)/3/device/\(pushToken)") else {
             LogManager.shared.log(category: .apns, message: "APNs invalid URL", isDebug: true)
-            return
+            return false
         }
 
         var request = URLRequest(url: url)
@@ -57,7 +57,8 @@ class APNSClient {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("\(bundleID).push-type.liveactivity", forHTTPHeaderField: "apns-topic")
         request.setValue("liveactivity", forHTTPHeaderField: "apns-push-type")
-        request.setValue("10", forHTTPHeaderField: "apns-priority")
+        // This refreshes displayed data. Critical alerts use a separate path.
+        request.setValue("5", forHTTPHeaderField: "apns-priority")
         request.httpBody = payload
 
         do {
@@ -67,6 +68,7 @@ class APNSClient {
                 switch httpResponse.statusCode {
                 case 200:
                     LogManager.shared.log(category: .apns, message: "APNs push sent successfully", isDebug: true)
+                    return true
 
                 case 400:
                     let responseBody = String(data: data, encoding: .utf8) ?? "empty"
@@ -99,6 +101,7 @@ class APNSClient {
         } catch {
             LogManager.shared.log(category: .apns, message: "APNs error: \(error.localizedDescription)")
         }
+        return false
     }
 
     // MARK: - Send Live Activity Start (push-to-start, iOS 17.2+)

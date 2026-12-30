@@ -10,6 +10,7 @@ public struct ShareGlucoseData: Decodable {
     var sgv: Int
     var date: TimeInterval
     var direction: String?
+    var isLinxDirect = false
 
     enum CodingKeys: String, CodingKey {
         case sgv // Sensor Blood Glucose
@@ -17,6 +18,7 @@ public struct ShareGlucoseData: Decodable {
         case glucose // Other type of entry
         case date
         case direction
+        case device
     }
 
     // Decoder initializer for handling JSON data
@@ -33,6 +35,8 @@ public struct ShareGlucoseData: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .sgv, in: container, debugDescription: "Expected to decode Double for sgv, mbg or glucose.")
         }
 
+        // Keep only the cadence hint, never a remote device name.
+        isLinxDirect = (try? container.decode(String.self, forKey: .device)) == "MicroTech Medical LinX CGM LinX Direct Database"
         // Decode the date and optional direction
         date = try container.decode(TimeInterval.self, forKey: .date)
         direction = try container.decodeIfPresent(String.self, forKey: .direction)

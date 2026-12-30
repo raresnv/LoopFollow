@@ -139,7 +139,8 @@ platform :ios do
       api_key: api_key,
     )
 
-    current_build_number = previous_build_number + 1
+    # Leave room for locally installed development builds through 14.
+    current_build_number = [previous_build_number.to_i + 1, 15].max
 
     increment_build_number(
       xcodeproj: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj",
@@ -254,8 +255,24 @@ platform :ios do
       distribute_external: true,
       groups: TESTFLIGHT_GROUPS,
       notify_external_testers: false,
-      changelog: "LoopFollow 9.0.0 with LF Hub support and Remote Profiles. Keeps separate APNs keys for different environments and the continuous below-60 alarm with Critical Alerts, playback recovery and volume restoration. Please check the continuous test alarm, Stop action, and volume restoration on your iPhone.",
+      changelog: "Adjusts Nightscout polling for one-minute readings, including LinX Direct. Reduces duplicate Live Activity pushes and retries failed updates. Check that the time of the latest reading advances on the Lock Screen while LoopFollow stays in the background.",
     )
+
+    # Report only the processed build status and tester group membership.
+    begin
+      app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+      number = get_build_number(xcodeproj: "#{GITHUB_WORKSPACE}/LoopFollow.xcodeproj")
+      build = Spaceship::ConnectAPI::Build.all(app_id: app.id, build_number: number.to_s, platform: "IOS").first
+      detail = build.build_beta_detail
+      UI.message("TestFlight build #{build.version} processing=#{build.processing_state} internal=#{detail.internal_build_state} external=#{detail.external_build_state}")
+      groups = Spaceship::ConnectAPI.get_beta_groups(filter: { app: app.id }).to_models
+      groups.select { |group| group.is_internal_group || TESTFLIGHT_GROUPS.include?(group.name) }.each do |group|
+        included = group.has_access_to_all_builds || group.fetch_builds.any? { |candidate| candidate.id == build.id }
+        UI.message("TestFlight #{group.is_internal_group ? 'internal' : 'external'} group includes this build=#{included}")
+      end
+    rescue StandardError => error
+      UI.important("Could not confirm TestFlight status after upload (#{error.class})")
+    end
   end
 
   desc "Provision Identifiers and Certificates"
